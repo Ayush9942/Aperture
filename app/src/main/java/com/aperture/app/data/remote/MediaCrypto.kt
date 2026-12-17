@@ -14,13 +14,13 @@ object MediaCrypto {
 
     private val deviceId: String = UUID.randomUUID().toString().replace("-", "")
     private val gaid: String = UUID.randomUUID().toString()
-    private const val VERSION_CODE = 50020046
+    private const val VERSION_CODE = 50020130
 
     val userAgent: String =
-        "com.community.oneroom/$VERSION_CODE (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)"
+        "com.community.mbox.in/$VERSION_CODE (Linux; U; Android 14; en_IN; Pixel 8; Build/UD1A.230803.041; Cronet/145.0.7582.0)"
 
     val clientInfo: String =
-        """{"package_name":"com.community.oneroom","version_name":"3.0.03.0529.03","version_code":$VERSION_CODE,"os":"android","os_version":"13","install_ch":"ps","device_id":"$deviceId","install_store":"ps","gaid":"$gaid","brand":"Redmi","model":"23078RKD5C","system_language":"en","net":"NETWORK_WIFI","region":"US","timezone":"Asia/Kolkata","sp_code":"40401","X-Play-Mode":"2"}"""
+        """{"package_name":"com.community.mbox.in","version_name":"4.0.03.0920.03","version_code":$VERSION_CODE,"os":"android","os_version":"14","device_id":"$deviceId","install_store":"official","gaid":"$gaid","brand":"Google","model":"Pixel 8","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia/Calcutta","sp_code":""}"""
 
     fun md5Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("MD5").digest(bytes)

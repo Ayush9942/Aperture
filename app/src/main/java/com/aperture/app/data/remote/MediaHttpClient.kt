@@ -49,11 +49,23 @@ class MediaHttpClient @Inject constructor(
         initMutex.withLock {
             if (!force && !runtimeToken.isNullOrBlank()) return@withLock
             runtimeToken = null
-            val path = buildPathWithParams(
-                MediaApiConfig.MAIN_PAGE_PATH,
-                mapOf("page" to "1", "tabId" to "0", "version" to "")
-            )
-            executeWithFallback("GET", path, body = null, includePlayMode = false)
+            withContext(Dispatchers.IO) {
+                val url = MediaApiConfig.BOOTSTRAP_URL
+                val headers = MediaCrypto.buildSignedHeaders(
+                    method = "GET",
+                    url = url,
+                    accept = "application/json",
+                    contentType = "application/json",
+                    body = null,
+                    includePlayMode = false,
+                    authToken = null,
+                )
+                val reqBuilder = Request.Builder().url(url).get()
+                headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    absorbXUser(resp.header("x-user"))
+                }
+            }
         }
     }
 
@@ -73,13 +85,28 @@ class MediaHttpClient @Inject constructor(
             }
         }
         ensureInitialized()
-        val dataJson = executeWithFallback(
-            method = "GET",
-            pathAndQuery = fullPath,
-            body = null,
-            includePlayMode = includePlayMode,
-            customHostPool = customHostPool,
-        )
+        val dataJson = try {
+            executeWithFallback(
+                method = "GET",
+                pathAndQuery = fullPath,
+                body = null,
+                includePlayMode = includePlayMode,
+                customHostPool = customHostPool,
+            )
+        } catch (e: ApiException) {
+            if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 441") == true) {
+                ensureInitialized(force = true)
+                executeWithFallback(
+                    method = "GET",
+                    pathAndQuery = fullPath,
+                    body = null,
+                    includePlayMode = includePlayMode,
+                    customHostPool = customHostPool,
+                )
+            } else {
+                throw e
+            }
+        }
         if (useCache) {
             responseCache[fullPath] = CacheEntry(dataJson, System.currentTimeMillis() + cacheTtlMs)
         }
@@ -95,14 +122,30 @@ class MediaHttpClient @Inject constructor(
     ): T {
         val fullPath = buildPathWithParams(path, params)
         ensureInitialized()
-        val dataJson = executeWithFallback(
-            method = "POST",
-            pathAndQuery = fullPath,
-            body = bodyJson,
-            contentType = "application/json; charset=utf-8",
-            includePlayMode = false,
-            customHostPool = customHostPool,
-        )
+        val dataJson = try {
+            executeWithFallback(
+                method = "POST",
+                pathAndQuery = fullPath,
+                body = bodyJson,
+                contentType = "application/json; charset=utf-8",
+                includePlayMode = false,
+                customHostPool = customHostPool,
+            )
+        } catch (e: ApiException) {
+            if (e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 441") == true) {
+                ensureInitialized(force = true)
+                executeWithFallback(
+                    method = "POST",
+                    pathAndQuery = fullPath,
+                    body = bodyJson,
+                    contentType = "application/json; charset=utf-8",
+                    includePlayMode = false,
+                    customHostPool = customHostPool,
+                )
+            } else {
+                throw e
+            }
+        }
         return json.decodeFromString(serializer, dataJson)
     }
 

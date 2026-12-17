@@ -2,14 +2,17 @@ package com.aperture.app.data.remote
 
 object MediaApiConfig {
     val HOST_POOL: List<String> = listOf(
-        "https://api6.aoneroom.com",
-        "https://api5.aoneroom.com",
-        "https://api4.aoneroom.com",
-        "https://api4sg.aoneroom.com",
         "https://api3.aoneroom.com",
+        "https://api4.aoneroom.com",
+        "https://api5.aoneroom.com",
+        "https://api6.aoneroom.com",
+        "https://api4sg.aoneroom.com",
         "https://api6sg.aoneroom.com",
         "https://api.inmoviebox.com",
     )
+
+    const val BOOTSTRAP_URL =
+        "https://apig.inmoviebox.com/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1"
 
     const val MAIN_PAGE_PATH = "/wefeed-mobile-bff/tab-operating"
     const val SEARCH_PATH = "/wefeed-mobile-bff/subject-api/search"
