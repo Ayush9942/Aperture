@@ -1,0 +1,125 @@
+package com.aperture.app.domain.model
+
+enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabIdValue: Int) {
+    ALL("All", 0, 0),
+    MOVIE("Movies", 1, 2),
+    TV_SERIES("TV Shows", 2, 5),
+    ANIME("Anime", 10, 8);
+
+    companion object {
+        fun fromSubjectType(value: Int): MediaCategory = when (value) {
+            1 -> MOVIE
+            2 -> TV_SERIES
+            10, 5 -> ANIME
+            else -> ALL
+        }
+    }
+}
+
+data class MediaItem(
+    val id: String,
+    val title: String,
+    val posterUrl: String,
+    val backdropUrl: String = "",
+    val releaseYear: String = "",
+    val releaseDate: String = "",
+    val rating: String = "",
+    val genres: List<String> = emptyList(),
+    val category: MediaCategory = MediaCategory.MOVIE,
+    val description: String = "",
+    val durationSeconds: Int = 0,
+    val country: String = "",
+    val cornerBadge: String = "",
+    val hasResource: Boolean = true,
+)
+
+data class HomeSection(
+    val title: String,
+    val items: List<MediaItem>,
+    val styleTemplate: String? = null,
+)
+
+data class HomeFeed(
+    val featuredBanners: List<MediaItem>,
+    val sections: List<HomeSection>,
+    val trendingTitle: String = "",
+)
+
+data class CastMember(
+    val id: String,
+    val name: String,
+    val character: String,
+    val avatarUrl: String?,
+)
+
+data class SeasonInfo(
+    val seasonNumber: Int,
+    val totalEpisodes: Int,
+    val resolutions: List<Int>,
+)
+
+data class DubTrack(
+    val subjectId: String,
+    val languageName: String,
+    val languageCode: String,
+    val isOriginal: Boolean,
+)
+
+data class MediaDetail(
+    val item: MediaItem,
+    val originalTitle: String = "",
+    val contentRating: String = "",
+    val totalSeasons: Int = 0,
+    val seasons: List<SeasonInfo> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
+    val dubs: List<DubTrack> = emptyList(),
+    val trailerUrl: String? = null,
+)
+
+data class StreamSource(
+    val id: String,
+    val url: String,
+    val qualityLabel: String,
+    val resolution: Int,
+    val format: String,
+    val sizeBytes: Long = 0L,
+    val codec: String = "",
+    val providerId: String,
+    val providerName: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+data class SubtitleTrack(
+    val id: String,
+    val languageCode: String,
+    val languageName: String,
+    val url: String,
+    val delayMs: Int = 0,
+)
+
+data class ProviderResolutionResult(
+    val providerId: String,
+    val providerName: String,
+    val streams: List<StreamSource>,
+    val subtitles: List<SubtitleTrack>,
+    val error: String? = null,
+)
+
+data class SearchPage(
+    val items: List<MediaItem>,
+    val page: Int,
+    val hasMore: Boolean,
+    val totalCount: Int,
+)
+
+data class UserPreferences(
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val preferredQuality: String = "1080p",
+    val autoPlayNextEpisode: Boolean = true,
+    val resumePlayback: Boolean = true,
+    val subtitleEnabled: Boolean = true,
+    val subtitleLanguage: String = "en",
+    val subtitleFontSizeSp: Float = 18f,
+    val amoledBlackMode: Boolean = true,
+    val subtleBlurEnabled: Boolean = true,
+)

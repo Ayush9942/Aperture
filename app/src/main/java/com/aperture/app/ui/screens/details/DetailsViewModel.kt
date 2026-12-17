@@ -1,0 +1,196 @@
+package com.aperture.app.ui.screens.details
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.local.LibraryItemEntity
+import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.MediaDetail
+import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class DetailsUiState(
+    val isLoading: Boolean = true,
+    val detail: MediaDetail? = null,
+    val error: String? = null,
+    val selectedSeason: Int = 1,
+    val selectedEpisode: Int = 1,
+    val isResolvingSources: Boolean = false,
+    val providerResults: List<ProviderResolutionResult> = emptyList(),
+    val showSourcesSheet: Boolean = false,
+    val sourceError: String? = null,
+)
+
+data class PlaybackLaunchPayload(
+    val subjectId: String,
+    val title: String,
+    val posterUrl: String,
+    val backdropUrl: String,
+    val categoryValue: Int,
+    val season: Int,
+    val episode: Int,
+    val streams: List<StreamSource>,
+    val subtitles: List<SubtitleTrack>,
+    val initialStreamIndex: Int = 0,
+)
+
+@HiltViewModel
+class DetailsViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val mediaRepository: MediaRepository,
+    private val libraryRepository: LibraryRepository,
+    private val providerManager: PlaybackProviderManager,
+) : ViewModel() {
+
+    val subjectId: String = checkNotNull(savedStateHandle["subjectId"])
+
+    private val _uiState = MutableStateFlow(DetailsUiState())
+    val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
+
+    val libraryEntry: StateFlow<LibraryItemEntity?> =
+        libraryRepository.observeItem(subjectId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val latestProgress: StateFlow<WatchProgressEntity?> =
+        libraryRepository.observeLatestProgress(subjectId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val episodeProgressList: StateFlow<List<WatchProgressEntity>> =
+        libraryRepository.observeEpisodeProgress(subjectId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        loadDetails()
+    }
+
+    fun loadDetails() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            mediaRepository.getDetails(subjectId)
+                .onSuccess { detail ->
+                    val firstSeason = detail.seasons.firstOrNull()?.seasonNumber ?: 1
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        detail = detail,
+                        selectedSeason = firstSeason,
+                        selectedEpisode = 1,
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = err.message ?: "Failed to load details",
+                    )
+                }
+        }
+    }
+
+    fun selectSeason(seasonNumber: Int) {
+        _uiState.value = _uiState.value.copy(selectedSeason = seasonNumber, selectedEpisode = 1)
+    }
+
+    fun selectEpisode(episodeNumber: Int) {
+        _uiState.value = _uiState.value.copy(selectedEpisode = episodeNumber)
+    }
+
+    fun toggleWatchlist() {
+        val item = _uiState.value.detail?.item ?: return
+        viewModelScope.launch { libraryRepository.toggleWatchlist(item) }
+    }
+
+    fun toggleFavorite() {
+        val item = _uiState.value.detail?.item ?: return
+        viewModelScope.launch { libraryRepository.toggleFavorite(item) }
+    }
+
+    fun dismissSourcesSheet() {
+        _uiState.value = _uiState.value.copy(showSourcesSheet = false)
+    }
+
+    fun resolveAndPlay(
+        season: Int,
+        episode: Int,
+        openSheetOnly: Boolean = false,
+        onReadyToPlay: (PlaybackLaunchPayload) -> Unit,
+    ) {
+        val detail = _uiState.value.detail ?: return
+        val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
+        val effectiveSeason = if (isSeries) season.coerceAtLeast(1) else 0
+        val effectiveEpisode = if (isSeries) episode.coerceAtLeast(1) else 0
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isResolvingSources = true,
+                sourceError = null,
+                selectedSeason = if (isSeries) effectiveSeason else 1,
+                selectedEpisode = if (isSeries) effectiveEpisode else 1,
+            )
+
+            val results = providerManager.resolveAll(
+                subjectId = subjectId,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+                title = detail.item.title,
+            )
+
+            val allStreams = results.flatMap { it.streams }
+            val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+
+            _uiState.value = _uiState.value.copy(
+                isResolvingSources = false,
+                providerResults = results,
+                showSourcesSheet = openSheetOnly || allStreams.isEmpty(),
+                sourceError = if (allStreams.isEmpty()) "No streams available from enabled providers." else null,
+            )
+
+            if (!openSheetOnly && allStreams.isNotEmpty()) {
+                onReadyToPlay(
+                    PlaybackLaunchPayload(
+                        subjectId = subjectId,
+                        title = detail.item.title,
+                        posterUrl = detail.item.posterUrl,
+                        backdropUrl = detail.item.backdropUrl,
+                        categoryValue = detail.item.category.subjectTypeValue,
+                        season = effectiveSeason,
+                        episode = effectiveEpisode,
+                        streams = allStreams,
+                        subtitles = allSubtitles,
+                    )
+                )
+            }
+        }
+    }
+
+    fun buildPayloadForStream(stream: StreamSource): PlaybackLaunchPayload? {
+        val detail = _uiState.value.detail ?: return null
+        val results = _uiState.value.providerResults
+        val allStreams = results.flatMap { it.streams }
+        val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+        val idx = allStreams.indexOfFirst { it.id == stream.id }.coerceAtLeast(0)
+        val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
+        return PlaybackLaunchPayload(
+            subjectId = subjectId,
+            title = detail.item.title,
+            posterUrl = detail.item.posterUrl,
+            backdropUrl = detail.item.backdropUrl,
+            categoryValue = detail.item.category.subjectTypeValue,
+            season = if (isSeries) _uiState.value.selectedSeason else 0,
+            episode = if (isSeries) _uiState.value.selectedEpisode else 0,
+            streams = allStreams,
+            subtitles = allSubtitles,
+            initialStreamIndex = idx,
+        )
+    }
+}

@@ -1,0 +1,85 @@
+package com.aperture.app.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.aperture.app.domain.model.UserPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "aperture_prefs")
+
+@Singleton
+class UserPreferencesRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private object Keys {
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val PREFERRED_QUALITY = stringPreferencesKey("preferred_quality")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
+        val RESUME_PLAYBACK = booleanPreferencesKey("resume_playback")
+        val SUBTITLE_ENABLED = booleanPreferencesKey("subtitle_enabled")
+        val SUBTITLE_LANGUAGE = stringPreferencesKey("subtitle_language")
+        val SUBTITLE_FONT_SIZE = floatPreferencesKey("subtitle_font_size")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val SUBTLE_BLUR = booleanPreferencesKey("subtle_blur")
+    }
+
+    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        UserPreferences(
+            defaultPlaybackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
+            preferredQuality = prefs[Keys.PREFERRED_QUALITY] ?: "1080p",
+            autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+            resumePlayback = prefs[Keys.RESUME_PLAYBACK] ?: true,
+            subtitleEnabled = prefs[Keys.SUBTITLE_ENABLED] ?: true,
+            subtitleLanguage = prefs[Keys.SUBTITLE_LANGUAGE] ?: "en",
+            subtitleFontSizeSp = prefs[Keys.SUBTITLE_FONT_SIZE] ?: 18f,
+            amoledBlackMode = prefs[Keys.AMOLED_BLACK] ?: true,
+            subtleBlurEnabled = prefs[Keys.SUBTLE_BLUR] ?: true,
+        )
+    }
+
+    suspend fun updatePlaybackSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.PLAYBACK_SPEED] = speed }
+    }
+
+    suspend fun updatePreferredQuality(quality: String) {
+        context.dataStore.edit { it[Keys.PREFERRED_QUALITY] = quality }
+    }
+
+    suspend fun updateAutoPlayNext(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    }
+
+    suspend fun updateResumePlayback(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.RESUME_PLAYBACK] = enabled }
+    }
+
+    suspend fun updateSubtitleEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SUBTITLE_ENABLED] = enabled }
+    }
+
+    suspend fun updateSubtitleLanguage(language: String) {
+        context.dataStore.edit { it[Keys.SUBTITLE_LANGUAGE] = language }
+    }
+
+    suspend fun updateSubtitleFontSize(sizeSp: Float) {
+        context.dataStore.edit { it[Keys.SUBTITLE_FONT_SIZE] = sizeSp }
+    }
+
+    suspend fun updateAmoledBlack(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
+    }
+
+    suspend fun updateSubtleBlur(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SUBTLE_BLUR] = enabled }
+    }
+}
