@@ -163,6 +163,16 @@ data class PlayInfoStream(
 )
 
 @Serializable
+data class RemoteSkipSegmentModel(
+    val type: String = "",
+    val startMs: Long = 0L,
+    val endMs: Long = 0L,
+    val startSec: Double = 0.0,
+    val endSec: Double = 0.0,
+    val label: String = "",
+)
+
+@Serializable
 data class H5PlayDataModel(
     val streams: List<PlayInfoStream> = emptyList(),
     val hls: List<PlayInfoStream> = emptyList(),
@@ -170,6 +180,7 @@ data class H5PlayDataModel(
     val hasResource: Boolean = false,
     val freeNum: Int = 0,
     val limited: Boolean = false,
+    val skipSegments: List<RemoteSkipSegmentModel> = emptyList(),
 )
 
 @Serializable

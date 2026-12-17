@@ -6,6 +6,8 @@ import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.remote.MediaHttpClient
 import com.aperture.app.data.remote.model.H5CaptionDataModel
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentType
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import kotlinx.coroutines.Dispatchers
@@ -142,11 +144,16 @@ class BuiltInMediaProvider(
             .distinctBy { it.url }
             .sortedByDescending { it.resolution }
 
+        val parsedSkipSegments = data?.skipSegments.orEmpty().mapNotNull { seg ->
+            parseSkipSegment(seg.type, seg.startMs, seg.endMs, seg.startSec, seg.endSec, seg.label)
+        }
+
         ProviderResolutionResult(
             providerId = id,
             providerName = name,
             streams = dedupedStreams,
             subtitles = subtitles.distinctBy { it.url },
+            skipSegments = parsedSkipSegments,
             error = if (dedupedStreams.isEmpty()) "No playable streams returned" else null,
         )
     }.getOrElse { err ->
@@ -164,6 +171,17 @@ class BuiltInMediaProvider(
 private data class CustomProviderResponse(
     val streams: List<CustomStreamEntry> = emptyList(),
     val subtitles: List<CustomSubtitleEntry> = emptyList(),
+    val skipSegments: List<CustomSkipEntry> = emptyList(),
+)
+
+@Serializable
+private data class CustomSkipEntry(
+    val type: String = "",
+    val startMs: Long = 0L,
+    val endMs: Long = 0L,
+    val startSec: Double = 0.0,
+    val endSec: Double = 0.0,
+    val label: String = "",
 )
 
 @Serializable
@@ -180,6 +198,32 @@ private data class CustomSubtitleEntry(
     val language: String = "en",
     val label: String = "English",
 )
+
+private fun parseSkipSegment(
+    rawType: String,
+    startMs: Long,
+    endMs: Long,
+    startSec: Double,
+    endSec: Double,
+    label: String,
+): SkipSegment? {
+    val resolvedStart = if (startMs > 0L) startMs else (startSec * 1000.0).toLong()
+    val resolvedEnd = if (endMs > 0L) endMs else (endSec * 1000.0).toLong()
+    if (resolvedEnd <= resolvedStart || resolvedEnd <= 0L) return null
+    val segType = when (rawType.trim().lowercase()) {
+        "intro", "op", "opening" -> SkipSegmentType.INTRO
+        "recap" -> SkipSegmentType.RECAP
+        "outro", "ed", "ending" -> SkipSegmentType.OUTRO
+        "credits" -> SkipSegmentType.CREDITS
+        else -> return null
+    }
+    return SkipSegment(
+        type = segType,
+        startMs = resolvedStart.coerceAtLeast(0L),
+        endMs = resolvedEnd,
+        label = label.ifBlank { segType.defaultLabel },
+    )
+}
 
 class CustomJsonProvider(
     override val id: String,
@@ -237,11 +281,15 @@ class CustomJsonProvider(
                         url = sub.url,
                     )
                 }
+                val skipSegs = parsed.skipSegments.mapNotNull { seg ->
+                    parseSkipSegment(seg.type, seg.startMs, seg.endMs, seg.startSec, seg.endSec, seg.label)
+                }
                 ProviderResolutionResult(
                     providerId = id,
                     providerName = name,
                     streams = streams,
                     subtitles = subs,
+                    skipSegments = skipSegs,
                 )
             }
         }.getOrElse { err ->

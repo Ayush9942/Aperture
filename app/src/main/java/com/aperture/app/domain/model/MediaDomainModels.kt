@@ -98,11 +98,26 @@ data class SubtitleTrack(
     val delayMs: Int = 0,
 )
 
+enum class SkipSegmentType(val defaultLabel: String) {
+    INTRO("Skip Intro"),
+    RECAP("Skip Recap"),
+    OUTRO("Skip Outro"),
+    CREDITS("Skip Credits"),
+}
+
+data class SkipSegment(
+    val type: SkipSegmentType,
+    val startMs: Long,
+    val endMs: Long,
+    val label: String = type.defaultLabel,
+)
+
 data class ProviderResolutionResult(
     val providerId: String,
     val providerName: String,
     val streams: List<StreamSource>,
     val subtitles: List<SubtitleTrack>,
+    val skipSegments: List<SkipSegment> = emptyList(),
     val error: String? = null,
 )
 

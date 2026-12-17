@@ -8,8 +8,10 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +48,8 @@ data class PlaybackLaunchPayload(
     val streams: List<StreamSource>,
     val subtitles: List<SubtitleTrack>,
     val initialStreamIndex: Int = 0,
+    val dubs: List<DubTrack> = emptyList(),
+    val skipSegments: List<SkipSegment> = emptyList(),
 )
 
 @HiltViewModel
@@ -157,6 +161,8 @@ class DetailsViewModel @Inject constructor(
 
             val allStreams = results.flatMap { it.streams }
             val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+            val allSkipSegments = results.flatMap { it.skipSegments }
+                .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
 
             _uiState.value = _uiState.value.copy(
                 isResolvingSources = false,
@@ -182,6 +188,8 @@ class DetailsViewModel @Inject constructor(
                         totalEpisodesInSeason = seasonTotalEps,
                         streams = allStreams,
                         subtitles = allSubtitles,
+                        dubs = detail.dubs,
+                        skipSegments = allSkipSegments,
                     )
                 )
             }
@@ -193,6 +201,8 @@ class DetailsViewModel @Inject constructor(
         val results = _uiState.value.providerResults
         val allStreams = results.flatMap { it.streams }
         val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+        val allSkipSegments = results.flatMap { it.skipSegments }
+            .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
         val idx = allStreams.indexOfFirst { it.id == stream.id }.coerceAtLeast(0)
         val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
         val seasonTotalEps = detail.seasons
@@ -211,6 +221,8 @@ class DetailsViewModel @Inject constructor(
             streams = allStreams,
             subtitles = allSubtitles,
             initialStreamIndex = idx,
+            dubs = detail.dubs,
+            skipSegments = allSkipSegments,
         )
     }
 }

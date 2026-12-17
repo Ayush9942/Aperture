@@ -6,22 +6,30 @@ import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.DubTrack
+import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import javax.inject.Inject
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     val okHttpClient: OkHttpClient,
     private val libraryRepository: LibraryRepository,
+    private val mediaRepository: MediaRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val providerManager: PlaybackProviderManager,
     private val appLogger: AppLogger,
@@ -33,12 +41,32 @@ class PlayerViewModel @Inject constructor(
     private val _savedPositionMs = MutableStateFlow(0L)
     val savedPositionMs: StateFlow<Long> = _savedPositionMs.asStateFlow()
 
+    private val _resumeLoaded = MutableStateFlow(false)
+    val resumeLoaded: StateFlow<Boolean> = _resumeLoaded.asStateFlow()
+
     private val _isSwitchingEpisode = MutableStateFlow(false)
     val isSwitchingEpisode: StateFlow<Boolean> = _isSwitchingEpisode.asStateFlow()
 
+    private val _isSwitchingDub = MutableStateFlow(false)
+    val isSwitchingDub: StateFlow<Boolean> = _isSwitchingDub.asStateFlow()
+
+    private val _subtitleCues = MutableStateFlow<List<SubtitleCue>>(emptyList())
+    val subtitleCues: StateFlow<List<SubtitleCue>> = _subtitleCues.asStateFlow()
+
+    private val _useExoFallbackSubtitle = MutableStateFlow(false)
+    val useExoFallbackSubtitle: StateFlow<Boolean> = _useExoFallbackSubtitle.asStateFlow()
+
+    private val _isLoadingSubtitle = MutableStateFlow(false)
+    val isLoadingSubtitle: StateFlow<Boolean> = _isLoadingSubtitle.asStateFlow()
+
+    private val subtitleCueCache = LinkedHashMap<String, List<SubtitleCue>>(8)
+    private var subtitleLoadJob: Job? = null
+
     fun loadResumePosition(payload: PlaybackLaunchPayload, resumeEnabled: Boolean) {
+        _resumeLoaded.value = false
         if (!resumeEnabled) {
             _savedPositionMs.value = 0L
+            _resumeLoaded.value = true
             return
         }
         viewModelScope.launch {
@@ -47,6 +75,66 @@ class PlayerViewModel @Inject constructor(
                 season = payload.season,
                 episode = payload.episode,
             )
+            _resumeLoaded.value = true
+        }
+    }
+
+    fun loadSubtitleTrack(track: SubtitleTrack?, headers: Map<String, String>) {
+        subtitleLoadJob?.cancel()
+        if (track == null || track.url.isBlank()) {
+            _subtitleCues.value = emptyList()
+            _useExoFallbackSubtitle.value = false
+            _isLoadingSubtitle.value = false
+            return
+        }
+
+        if (SubtitleParser.isAssOrSsaUrl(track.url)) {
+            _subtitleCues.value = emptyList()
+            _useExoFallbackSubtitle.value = true
+            _isLoadingSubtitle.value = false
+            return
+        }
+
+        subtitleCueCache[track.url]?.let { cached ->
+            _subtitleCues.value = cached
+            _useExoFallbackSubtitle.value = false
+            _isLoadingSubtitle.value = false
+            return
+        }
+
+        subtitleLoadJob = viewModelScope.launch {
+            _isLoadingSubtitle.value = true
+            _useExoFallbackSubtitle.value = false
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val reqBuilder = Request.Builder().url(track.url).get()
+                    headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                    okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("HTTP ${resp.code}")
+                        }
+                        val body = resp.body?.string().orEmpty()
+                        SubtitleParser.parse(body)
+                    }
+                }.onFailure { err ->
+                    appLogger.w("PlayerViewModel", "Client subtitle parse failed for ${track.url}: ${err.message}")
+                }.getOrNull()
+            }
+
+            if (parsed != null && parsed.isNotEmpty()) {
+                if (subtitleCueCache.size >= 8) {
+                    val firstKey = subtitleCueCache.keys.firstOrNull()
+                    if (firstKey != null) subtitleCueCache.remove(firstKey)
+                }
+                subtitleCueCache[track.url] = parsed
+                _subtitleCues.value = parsed
+                _useExoFallbackSubtitle.value = false
+            } else {
+                // Fall back to ExoPlayer's native subtitle configuration if format is unusual
+                _subtitleCues.value = emptyList()
+                _useExoFallbackSubtitle.value = true
+            }
+            _isLoadingSubtitle.value = false
         }
     }
 
@@ -91,6 +179,8 @@ class PlayerViewModel @Inject constructor(
                 )
                 val allStreams = results.flatMap { it.streams }
                 val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+                val allSkipSegments = results.flatMap { it.skipSegments }
+                    .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
                 if (allStreams.isEmpty()) {
                     throw IllegalStateException("No playable streams found for Episode $targetEpisode")
                 }
@@ -99,6 +189,7 @@ class PlayerViewModel @Inject constructor(
                     streams = allStreams,
                     subtitles = allSubtitles,
                     initialStreamIndex = 0,
+                    skipSegments = allSkipSegments,
                 )
             }.onSuccess { nextPayload ->
                 _isSwitchingEpisode.value = false
@@ -107,6 +198,54 @@ class PlayerViewModel @Inject constructor(
                 _isSwitchingEpisode.value = false
                 appLogger.e("PlayerViewModel", "Episode switch failed (ep=$targetEpisode)", err)
                 onError(err.message ?: "Failed to load Episode $targetEpisode")
+            }
+        }
+    }
+
+    fun switchDubTrack(
+        current: PlaybackLaunchPayload,
+        dub: DubTrack,
+        onResolved: (PlaybackLaunchPayload) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_isSwitchingDub.value || dub.subjectId == current.subjectId) return
+        viewModelScope.launch {
+            _isSwitchingDub.value = true
+            runCatching {
+                val dubDetail = mediaRepository.getDetails(
+                    subjectId = dub.subjectId,
+                    fallbackTitle = current.title,
+                ).getOrNull()
+                val resolvedSlug = dubDetail?.item?.detailPath?.ifBlank { dub.subjectId } ?: dub.subjectId
+                val results = providerManager.resolveAll(
+                    subjectId = dub.subjectId,
+                    detailPath = resolvedSlug,
+                    season = current.season,
+                    episode = current.episode,
+                    title = dubDetail?.item?.title?.ifBlank { current.title } ?: current.title,
+                )
+                val allStreams = results.flatMap { it.streams }
+                val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+                val allSkipSegments = results.flatMap { it.skipSegments }
+                    .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+                if (allStreams.isEmpty()) {
+                    throw IllegalStateException("No playable streams found for ${dub.languageName}")
+                }
+                current.copy(
+                    subjectId = dub.subjectId,
+                    detailPath = resolvedSlug,
+                    streams = allStreams,
+                    subtitles = allSubtitles.ifEmpty { current.subtitles },
+                    initialStreamIndex = 0,
+                    skipSegments = allSkipSegments,
+                )
+            }.onSuccess { nextPayload ->
+                _isSwitchingDub.value = false
+                onResolved(nextPayload)
+            }.onFailure { err ->
+                _isSwitchingDub.value = false
+                appLogger.e("PlayerViewModel", "Dub switch failed (dub=${dub.languageName})", err)
+                onError(err.message ?: "Failed to switch audio to ${dub.languageName}")
             }
         }
     }

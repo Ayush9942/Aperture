@@ -11,3 +11,6 @@
 *.jks
 *.keystore
 !gradle/wrapper/gradle-wrapper.jar
+/local_assets/
+/public/assets/aistudio/
+
