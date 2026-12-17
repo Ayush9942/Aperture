@@ -39,6 +39,22 @@ class HomeViewModel @Inject constructor(
         libraryRepository.observeContinueWatching()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val recentlyWatched: StateFlow<List<MediaItem>> =
+        libraryRepository.observeHistory()
+            .map { list ->
+                list.distinctBy { it.subjectId }.take(15).map { entry ->
+                    MediaItem(
+                        id = entry.subjectId,
+                        detailPath = entry.detailPath,
+                        title = entry.title,
+                        posterUrl = entry.posterUrl,
+                        backdropUrl = entry.backdropUrl,
+                        category = MediaCategory.fromSubjectType(entry.categoryValue),
+                    )
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val watchlistItems: StateFlow<List<MediaItem>> =
         libraryRepository.observeWatchlist()
             .map { list -> list.map { it.toMediaItem() } }

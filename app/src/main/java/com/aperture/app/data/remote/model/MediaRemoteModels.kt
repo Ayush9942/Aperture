@@ -42,7 +42,7 @@ data class H5SubjectModel(
     val aka: String = "",
     @SerialName("seNum") val seasonNumbers: Int = 0,
     val dubs: List<DubModel> = emptyList(),
-    val trailer: TrailerModel? = null,
+    val trailer: JsonElement? = null,
 )
 
 @Serializable

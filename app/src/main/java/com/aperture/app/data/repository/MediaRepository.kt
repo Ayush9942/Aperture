@@ -60,22 +60,33 @@ class MediaRepository @Inject constructor(
     }
 
     private suspend fun fetchHomeWithNewAndPopular(): HomeFeed = coroutineScope {
-        val homeDeferred = async { fetchHomeOperatingFeed() }
+        val homeDeferred = async { runCatching { fetchHomeOperatingFeed() }.getOrNull() }
         val popularDeferred = async { runCatching { fetchFiltered(0, "HOT", 1, 18) }.getOrDefault(emptyList()) }
         val newestDeferred = async { runCatching { fetchFiltered(0, "NEWEST", 1, 18) }.getOrDefault(emptyList()) }
+        val popMoviesDeferred = async { runCatching { fetchFiltered(MediaApiConfig.TabId.MOVIE.value, "HOT", 1, 18) }.getOrDefault(emptyList()) }
+        val popTvDeferred = async { runCatching { fetchFiltered(MediaApiConfig.TabId.TV_SERIES.value, "HOT", 1, 18) }.getOrDefault(emptyList()) }
+        val popAnimeDeferred = async { runCatching { fetchFiltered(MediaApiConfig.TabId.ANIME.value, "HOT", 1, 18) }.getOrDefault(emptyList()) }
 
         val home = homeDeferred.await()
         val popular = popularDeferred.await()
         val newest = newestDeferred.await()
+        val popMovies = popMoviesDeferred.await()
+        val popTv = popTvDeferred.await()
+        val popAnime = popAnimeDeferred.await()
 
         val extraSections = buildList {
             if (popular.isNotEmpty()) add(HomeSection(title = "Popular Right Now", items = popular))
             if (newest.isNotEmpty()) add(HomeSection(title = "New Releases", items = newest))
+            if (popMovies.isNotEmpty()) add(HomeSection(title = "Popular Movies", items = popMovies))
+            if (popTv.isNotEmpty()) add(HomeSection(title = "Popular TV Shows", items = popTv))
+            if (popAnime.isNotEmpty()) add(HomeSection(title = "Popular Anime", items = popAnime))
         }
 
-        val mergedSections = (extraSections + home.sections).distinctBy { it.title }
+        val mergedSections = (extraSections + home?.sections.orEmpty()).distinctBy { it.title }
+        val banners = home?.featuredBanners.orEmpty().ifEmpty { popular.take(6) }
+        appLogger.i("MediaRepository", "Home feed loaded: banners=${banners.size}, sections=${mergedSections.size}")
         HomeFeed(
-            featuredBanners = home.featuredBanners.ifEmpty { popular.take(6) },
+            featuredBanners = banners,
             sections = mergedSections,
         )
     }
@@ -373,7 +384,7 @@ class MediaRepository @Inject constructor(
                     isOriginal = it.original,
                 )
             },
-            trailerUrl = subj.trailer?.videoAddress?.url?.takeIf { it.isNotBlank() },
+            trailerUrl = null,
         )
     }.onFailure {
         appLogger.e("MediaRepository", "getDetails(id=$subjectId, slug=$detailPath) failed", it)

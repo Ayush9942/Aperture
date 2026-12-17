@@ -71,6 +71,7 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.stateForTab(tabId).collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlistItems.collectAsStateWithLifecycle()
 
     Box(
@@ -85,6 +86,12 @@ fun HomeScreen(
             uiState.error != null && uiState.feed == null -> {
                 ErrorStateView(
                     message = uiState.error ?: "Failed to load feed",
+                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                )
+            }
+            uiState.feed != null && uiState.feed!!.featuredBanners.isEmpty() && uiState.feed!!.sections.isEmpty() -> {
+                ErrorStateView(
+                    message = "No titles returned for $sectionTitle. Check connection or retry.",
                     onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
                 )
             }
@@ -149,6 +156,16 @@ fun HomeScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
+                            item(key = "recently_watched") {
+                                MediaHorizontalRow(
+                                    title = "Recently Seen",
+                                    items = recentlyWatched,
+                                    onItemClick = onMediaClick,
+                                )
                             }
                         }
 
