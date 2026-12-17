@@ -31,6 +31,8 @@ data class SearchUiState(
     val sortOption: SearchSortOption = SearchSortOption.RELEVANCE,
     val rawResults: List<MediaItem> = emptyList(),
     val displayedResults: List<MediaItem> = emptyList(),
+    val typeaheadSuggestions: List<String> = emptyList(),
+    val trendingTitles: List<MediaItem> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
@@ -62,21 +64,36 @@ class SearchViewModel @Inject constructor(
     )
 
     private var searchJob: Job? = null
+    private var suggestJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val trending = mediaRepository.getTrendingDiscoveryTitles()
+            _uiState.value = _uiState.value.copy(trendingTitles = trending)
+        }
+    }
 
     fun onQueryChange(newQuery: String) {
         _uiState.value = _uiState.value.copy(query = newQuery)
         searchJob?.cancel()
+        suggestJob?.cancel()
         if (newQuery.isBlank()) {
             _uiState.value = _uiState.value.copy(
                 rawResults = emptyList(),
                 displayedResults = emptyList(),
+                typeaheadSuggestions = emptyList(),
                 hasSearched = false,
                 error = null,
             )
             return
         }
+        suggestJob = viewModelScope.launch {
+            delay(180)
+            val suggestions = mediaRepository.getSearchSuggestions(newQuery)
+            _uiState.value = _uiState.value.copy(typeaheadSuggestions = suggestions)
+        }
         searchJob = viewModelScope.launch {
-            delay(380)
+            delay(420)
             executeSearch(page = 1, append = false)
         }
     }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
 import com.aperture.app.data.local.ProviderEntity
+import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.MediaRepository
@@ -27,6 +28,7 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val providerManager: PlaybackProviderManager,
     private val mediaRepository: MediaRepository,
+    private val appLogger: AppLogger,
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
@@ -38,10 +40,32 @@ class SettingsViewModel @Inject constructor(
     private val _cacheSizeLabel = MutableStateFlow("Calculating...")
     val cacheSizeLabel: StateFlow<String> = _cacheSizeLabel.asStateFlow()
 
+    private val _logSizeLabel = MutableStateFlow("0.00 MB / 4.0 MB")
+    val logSizeLabel: StateFlow<String> = _logSizeLabel.asStateFlow()
+
+    private val _logContent = MutableStateFlow("")
+    val logContent: StateFlow<String> = _logContent.asStateFlow()
+
     init {
         viewModelScope.launch {
             providerManager.ensureDefaultProviders()
             refreshCacheSize()
+            refreshLogs()
+        }
+    }
+
+    fun refreshLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val mb = appLogger.getTotalLogBytes() / (1024.0 * 1024.0)
+            _logSizeLabel.value = "%.2f MB / 4.0 MB".format(mb)
+            _logContent.value = appLogger.readRecentLogs().ifBlank { "No logs recorded yet." }
+        }
+    }
+
+    fun clearLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            appLogger.clearLogs()
+            refreshLogs()
         }
     }
 

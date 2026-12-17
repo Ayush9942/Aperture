@@ -55,8 +55,9 @@ class DetailsViewModel @Inject constructor(
     private val providerManager: PlaybackProviderManager,
 ) : ViewModel() {
 
-    val subjectId: String = checkNotNull(savedStateHandle["subjectId"])
-    val detailPath: String = savedStateHandle["slug"] ?: ""
+    val subjectId: String = savedStateHandle.get<String>("subjectId").orEmpty()
+    val detailPath: String = savedStateHandle.get<String>("slug").orEmpty()
+    val fallbackTitle: String = savedStateHandle.get<String>("title").orEmpty()
 
     private val _uiState = MutableStateFlow(DetailsUiState())
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
@@ -79,8 +80,12 @@ class DetailsViewModel @Inject constructor(
 
     fun loadDetails() {
         viewModelScope.launch {
+            if (subjectId.isBlank() && detailPath.isBlank()) {
+                _uiState.value = _uiState.value.copy(isLoading = false, error = "Invalid media item")
+                return@launch
+            }
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            mediaRepository.getDetails(subjectId, detailPath)
+            mediaRepository.getDetails(subjectId, detailPath, fallbackTitle)
                 .onSuccess { detail ->
                     val firstSeason = detail.seasons.firstOrNull()?.seasonNumber ?: 1
                     _uiState.value = _uiState.value.copy(

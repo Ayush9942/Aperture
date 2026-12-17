@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -538,7 +539,7 @@ fun DetailsScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(detail.cast, key = { "${it.id}_${it.name}" }) { member ->
+                                    itemsIndexed(detail.cast, key = { idx, member -> "${idx}_${member.id}_${member.name}" }) { _, member ->
                                         CastCard(member)
                                     }
                                 }

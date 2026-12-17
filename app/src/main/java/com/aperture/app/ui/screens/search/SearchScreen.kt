@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -211,6 +211,21 @@ fun SearchScreen(
             }
         }
 
+        // Live Typeahead Suggestions
+        if (state.typeaheadSuggestions.isNotEmpty() && state.query.isNotBlank()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.typeaheadSuggestions) { suggestion ->
+                    SuggestionChip(text = suggestion) {
+                        viewModel.onQueryChange(suggestion)
+                        viewModel.submitSearch()
+                    }
+                }
+            }
+        }
+
         // Genre Filter Chips when results exist
         if (state.rawResults.isNotEmpty()) {
             LazyRow(
@@ -292,6 +307,26 @@ fun SearchScreen(
                             }
                         }
                     }
+
+                    if (state.trendingTitles.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "New & Popular",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ApertureColors.TextPrimary,
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(state.trendingTitles, key = { it.id }) { item ->
+                                    AperturePosterCard(
+                                        item = item,
+                                        onClick = { onMediaClick(item) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             state.isLoading -> {
@@ -344,7 +379,7 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(state.displayedResults, key = { it.id }) { item ->
+                    itemsIndexed(state.displayedResults, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
                         AperturePosterCard(
                             item = item,
                             onClick = { onMediaClick(item) },

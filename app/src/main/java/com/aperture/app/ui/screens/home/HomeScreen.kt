@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -162,10 +163,10 @@ fun HomeScreen(
                         }
 
                         if (feed != null) {
-                            items(
+                            itemsIndexed(
                                 items = feed.sections,
-                                key = { "${tabId.value}_${it.title}_${it.items.firstOrNull()?.id}" },
-                            ) { section ->
+                                key = { idx, sec -> "${tabId.value}_${idx}_${sec.title}" },
+                            ) { _, section ->
                                 MediaHorizontalRow(
                                     title = section.title,
                                     items = section.items,

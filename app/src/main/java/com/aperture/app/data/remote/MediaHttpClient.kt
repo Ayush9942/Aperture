@@ -1,5 +1,6 @@
 package com.aperture.app.data.remote
 
+import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.remote.model.ApiEnvelope
 import com.aperture.app.data.remote.model.H5PlayDataModel
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ data class ResolvedPlayResult(
 class MediaHttpClient @Inject constructor(
     val okHttpClient: OkHttpClient,
     val json: Json,
+    private val appLogger: AppLogger,
 ) {
     private val tokenMutex = Mutex()
     private val hostTokens = ConcurrentHashMap<String, String>()
@@ -259,13 +261,13 @@ class MediaHttpClient @Inject constructor(
                 return@withContext unwrapEnvelope(rawBody)
             } catch (e: IOException) {
                 lastError = e
+                appLogger.w("MediaHttpClient", "Host $cleanHost failed: ${e.message}")
             }
         }
 
-        throw ApiException(
-            "All hosts failed (lastStatus=$lastStatus, body=${lastBody?.take(120)})",
-            lastError,
-        )
+        val errMsg = "All hosts failed (lastStatus=$lastStatus, body=${lastBody?.take(120)})"
+        appLogger.e("MediaHttpClient", errMsg, lastError)
+        throw ApiException(errMsg, lastError)
     }
 
     private fun executeOnce(

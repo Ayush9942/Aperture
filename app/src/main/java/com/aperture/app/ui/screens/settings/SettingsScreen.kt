@@ -18,6 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,8 +61,12 @@ fun SettingsScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
+    val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
+    val logContent by viewModel.logContent.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
 
     var showAddProviderDialog by remember { mutableStateOf(false) }
+    var showLogsDialog by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
 
@@ -269,6 +280,26 @@ fun SettingsScreen(
             }
         }
 
+        // App Logs & Crash Diagnostics
+        item {
+            SettingsSection(title = "Diagnostics & Logs") {
+                SettingsValueRow(
+                    title = "App & Crash Logs",
+                    value = logSize,
+                    onClick = {
+                        viewModel.refreshLogs()
+                        showLogsDialog = true
+                    },
+                )
+                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+                SettingsValueRow(
+                    title = "Clear Logs",
+                    value = "Reset",
+                    onClick = viewModel::clearLogs,
+                )
+            }
+        }
+
         // About Aperture
         item {
             SettingsSection(title = "About Aperture") {
@@ -301,6 +332,52 @@ fun SettingsScreen(
             onAdd = { name, url, type ->
                 viewModel.addProvider(name, url, type)
                 showAddProviderDialog = false
+            },
+        )
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("App & Crash Logs ($logSize)", color = ApertureColors.TextPrimary) },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .background(ApertureColors.PureBlack, RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = logContent,
+                        color = ApertureColors.TextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(logContent))
+                }) {
+                    Text("Copy", color = ApertureColors.AccentWhite)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        viewModel.clearLogs()
+                    }) {
+                        Text("Clear", color = ApertureColors.ErrorRed)
+                    }
+                    TextButton(onClick = { showLogsDialog = false }) {
+                        Text("Close", color = ApertureColors.TextSecondary)
+                    }
+                }
             },
         )
     }

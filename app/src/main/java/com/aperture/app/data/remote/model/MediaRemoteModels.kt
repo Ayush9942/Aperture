@@ -186,3 +186,18 @@ data class CaptionFileMetadata(
 data class H5CaptionDataModel(
     val captions: List<CaptionFileMetadata> = emptyList(),
 )
+
+@Serializable
+data class H5SearchSuggestItem(
+    val type: Int = 0,
+    val word: String = "",
+    val title: String = "",
+    val keyword: String = "",
+    val subject: H5SubjectModel? = null,
+)
+
+@Serializable
+data class H5SearchSuggestDataModel(
+    val items: List<H5SearchSuggestItem> = emptyList(),
+    val list: List<H5SearchSuggestItem> = emptyList(),
+)
