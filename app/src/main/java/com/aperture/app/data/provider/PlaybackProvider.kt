@@ -51,8 +51,21 @@ class BuiltInMediaProvider(
         val subtitles = mutableListOf<SubtitleTrack>()
         var primaryResourceId: String? = null
 
-        // 1. Query play-info endpoint (returns direct HLS/DASH/MP4 streams)
+        // 1. Query play-info/v2 endpoint (with fallback to play-info)
         val playInfo = runCatching {
+            httpClient.get(
+                path = MediaApiConfig.PLAY_INFO_V2_PATH,
+                params = mapOf(
+                    "subjectId" to subjectId,
+                    "se" to season.toString(),
+                    "ep" to episode.toString(),
+                ),
+                serializer = RootPlayInfoModel.serializer(),
+                useCache = false,
+                includePlayMode = true,
+                customHostPool = customHosts,
+            )
+        }.getOrNull() ?: runCatching {
             httpClient.get(
                 path = MediaApiConfig.PLAY_INFO_PATH,
                 params = mapOf(
@@ -68,7 +81,12 @@ class BuiltInMediaProvider(
         }.getOrNull()
 
         if (playInfo != null) {
-            val allPlayStreams = playInfo.streams + playInfo.hls + playInfo.dash
+            val streamHeaders = if (playInfo.signCookie.isNotBlank()) {
+                mapOf("Cookie" to playInfo.signCookie)
+            } else {
+                emptyMap()
+            }
+            val allPlayStreams = playInfo.streams + playInfo.streamList + playInfo.hls + playInfo.dash
             allPlayStreams.filter { it.url.isNotBlank() }.forEach { s ->
                 val resInt = s.resolutions.filter { it.isDigit() }.toIntOrNull() ?: 720
                 streams.add(
@@ -82,13 +100,38 @@ class BuiltInMediaProvider(
                         codec = s.codecName,
                         providerId = id,
                         providerName = name,
+                        headers = streamHeaders,
                     )
                 )
             }
         }
 
-        // 2. Query resource endpoint for downloadable / direct MP4 streams + resourceId for subtitles
+        // 2. Query resource/v2 endpoint (with fallback to resource) for direct streams + subtitles
+        val resourceParams = buildMap {
+            put("subjectId", subjectId)
+            put("resolution", "0")
+            put("page", "1")
+            put("perPage", "20")
+            put("all", "0")
+            put("startPosition", "1")
+            put("endPosition", "1")
+            put("pagerMode", "2")
+            put("isVip", "true")
+            if (season > 0 || episode > 0) {
+                put("se", season.toString())
+                put("epFrom", episode.toString())
+                put("epTo", episode.toString())
+            }
+        }
         val resourceDetail = runCatching {
+            httpClient.get(
+                path = MediaApiConfig.RESOURCE_V2_PATH,
+                params = resourceParams,
+                serializer = RootDownloadableFilesDetailModel.serializer(),
+                useCache = false,
+                customHostPool = customHosts,
+            )
+        }.getOrNull() ?: runCatching {
             httpClient.get(
                 path = MediaApiConfig.RESOURCE_PATH,
                 params = mapOf(

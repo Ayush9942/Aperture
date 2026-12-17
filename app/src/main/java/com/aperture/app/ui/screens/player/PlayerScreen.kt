@@ -165,10 +165,13 @@ fun PlayerScreen(
         }
     }
 
+    val okHttpDataSourceFactory = remember(context) {
+        OkHttpDataSource.Factory(viewModel.okHttpClient)
+    }
+
     val exoPlayer = remember(context) {
-        val dataSourceFactory = OkHttpDataSource.Factory(viewModel.okHttpClient)
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpDataSourceFactory))
             .build()
     }
 
@@ -196,6 +199,7 @@ fun PlayerScreen(
     LaunchedEffect(currentStream?.url, selectedSubtitleIndex, savedResumeMs) {
         val stream = currentStream ?: return@LaunchedEffect
         playbackError = null
+        okHttpDataSourceFactory.setDefaultRequestProperties(stream.headers)
         val resumeAt = if (currentPosMs > 0L) currentPosMs else savedResumeMs
         exoPlayer.setMediaItem(buildMediaItem(stream.url, selectedSubtitleIndex))
         exoPlayer.prepare()

@@ -2,6 +2,7 @@ package com.aperture.app.data.remote
 
 object MediaApiConfig {
     val HOST_POOL: List<String> = listOf(
+        "https://apig.inmoviebox.com",
         "https://api3.aoneroom.com",
         "https://api4.aoneroom.com",
         "https://api5.aoneroom.com",
@@ -20,7 +21,9 @@ object MediaApiConfig {
     const val SUBJECT_GET_PATH = "/wefeed-mobile-bff/subject-api/get"
     const val SEASON_INFO_PATH = "/wefeed-mobile-bff/subject-api/season-info"
     const val PLAY_INFO_PATH = "/wefeed-mobile-bff/subject-api/play-info"
+    const val PLAY_INFO_V2_PATH = "/wefeed-mobile-bff/subject-api/play-info/v2"
     const val RESOURCE_PATH = "/wefeed-mobile-bff/subject-api/resource"
+    const val RESOURCE_V2_PATH = "/wefeed-mobile-bff/subject-api/resource/v2"
     const val EXT_CAPTIONS_PATH = "/wefeed-mobile-bff/subject-api/get-ext-captions"
 
     val RETRY_STATUS_CODES: Set<Int> = setOf(403, 407, 429, 500, 502, 503, 504)

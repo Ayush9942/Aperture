@@ -289,8 +289,10 @@ data class PlayInfoStream(
 @Serializable
 data class RootPlayInfoModel(
     val streams: List<PlayInfoStream> = emptyList(),
+    val streamList: List<PlayInfoStream> = emptyList(),
     val hls: List<PlayInfoStream> = emptyList(),
     val dash: List<PlayInfoStream> = emptyList(),
+    val signCookie: String = "",
     val hasResource: Boolean = false,
     val freeNum: Int = 0,
 )
