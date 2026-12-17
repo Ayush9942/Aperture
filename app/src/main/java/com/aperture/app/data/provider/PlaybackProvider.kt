@@ -76,17 +76,10 @@ class BuiltInMediaProvider(
             if (referer.isNotBlank()) put("Referer", referer)
         }
 
-        var firstStreamId: String? = null
-        var firstStreamFormat = "MP4"
-
         if (data != null) {
             val allPlayStreams = data.streams + data.hls + data.dash
             allPlayStreams.filter { it.url.isNotBlank() }.forEach { s ->
                 val normalizedUrl = if (s.url.startsWith("//")) "https:${s.url}" else s.url
-                if (firstStreamId == null && s.id.isNotBlank()) {
-                    firstStreamId = s.id
-                    firstStreamFormat = s.format.ifBlank { "MP4" }
-                }
                 val resInt = s.resolutions.filter { it.isDigit() }.toIntOrNull() ?: 720
                 streams.add(
                     StreamSource(
@@ -111,13 +104,25 @@ class BuiltInMediaProvider(
             }
         }
 
+        val firstCaptionSource = data?.streams?.firstOrNull { it.id.isNotBlank() }
+            ?: data?.dash?.firstOrNull { it.id.isNotBlank() }
+            ?: data?.hls?.firstOrNull { it.id.isNotBlank() }
+        val firstStreamId = firstCaptionSource?.id
+        val firstStreamFormat = when {
+            firstCaptionSource == null -> "MP4"
+            firstCaptionSource.format.isNotBlank() -> firstCaptionSource.format
+            data?.dash?.contains(firstCaptionSource) == true -> "DASH"
+            data?.hls?.contains(firstCaptionSource) == true -> "HLS"
+            else -> "MP4"
+        }
+
         if (!firstStreamId.isNullOrBlank()) {
             val captionsData = runCatching {
                 httpClient.get(
                     path = MediaApiConfig.CAPTION_PATH,
                     params = mapOf(
                         "format" to firstStreamFormat,
-                        "id" to firstStreamId!!,
+                        "id" to firstStreamId,
                         "subjectId" to subjectId,
                         "detailPath" to slug,
                     ),
@@ -128,7 +133,7 @@ class BuiltInMediaProvider(
                 httpClient.get(
                     path = MediaApiConfig.CAPTION_PATH,
                     params = mapOf(
-                        "id" to firstStreamId!!,
+                        "id" to firstStreamId,
                         "subjectId" to subjectId,
                         "detailPath" to slug,
                     ),

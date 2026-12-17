@@ -33,6 +33,8 @@ data class MediaItem(
     val cornerBadge: String = "",
     val hasResource: Boolean = true,
     val contentRating: String = "",
+    val restrictLevel: String = "",
+    val tags: String = "",
 )
 
 data class HomeSection(

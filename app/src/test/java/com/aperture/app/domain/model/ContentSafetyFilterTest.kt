@@ -12,6 +12,8 @@ class ContentSafetyFilterTest {
         description: String = "",
         cornerBadge: String = "",
         contentRating: String = "",
+        restrictLevel: String = "",
+        tags: String = "",
     ) = MediaItem(
         id = title.lowercase().replace(" ", "_"),
         title = title,
@@ -20,6 +22,8 @@ class ContentSafetyFilterTest {
         description = description,
         cornerBadge = cornerBadge,
         contentRating = contentRating,
+        restrictLevel = restrictLevel,
+        tags = tags,
     )
 
     @Test
@@ -34,11 +38,14 @@ class ContentSafetyFilterTest {
     }
 
     @Test
-    fun `blocks nsfw genres ratings and titles across movies series and anime`() {
+    fun `blocks nsfw genres ratings restrict levels tags and titles across movies series and anime`() {
         assertFalse(ContentSafetyFilter.isSafe(item("Some Anime", genres = listOf("Ecchi", "Comedy"))))
         assertFalse(ContentSafetyFilter.isSafe(item("Some OVA", genres = listOf("Hentai"))))
         assertFalse(ContentSafetyFilter.isSafe(item("Late Night Film", genres = listOf("Erotic", "Drama"))))
         assertFalse(ContentSafetyFilter.isSafe(item("Unrated Special", contentRating = "NC-17")))
+        assertFalse(ContentSafetyFilter.isSafe(item("Restricted Film", restrictLevel = "HIGH")))
+        assertFalse(ContentSafetyFilter.isSafe(item("Adult Film", restrictLevel = "ADULT")))
+        assertFalse(ContentSafetyFilter.isSafe(item("Tagged Release", tags = "action, nsfw, fantasy")))
         assertFalse(ContentSafetyFilter.isSafe(item("Adult Release", cornerBadge = "18+")))
         assertFalse(ContentSafetyFilter.isSafe(item("High School DxD", genres = listOf("Action", "Fantasy"))))
         assertFalse(ContentSafetyFilter.isSafe(item("Redo of Healer", genres = listOf("Fantasy"))))

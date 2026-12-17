@@ -39,6 +39,8 @@ data class H5SubjectModel(
     val corner: String = "",
     val hasResource: Boolean = false,
     val contentRating: String = "",
+    val restrictLevel: String = "",
+    val tag: String = "",
     val aka: String = "",
     @SerialName("seNum") val seasonNumbers: Int = 0,
     val dubs: List<DubModel> = emptyList(),

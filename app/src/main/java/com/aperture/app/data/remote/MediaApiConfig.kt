@@ -3,11 +3,7 @@ package com.aperture.app.data.remote
 object MediaApiConfig {
     const val API_BASE = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
 
-    val API_BASES: List<String> = listOf(
-        API_BASE,
-        "https://h5.aoneroom.com/wefeed-h5api-bff",
-        "https://api6.aoneroom.com/wefeed-h5api-bff",
-    )
+    val API_BASES: List<String> = listOf(API_BASE)
 
     const val PLAYER_DOMAIN_FALLBACK = "https://netfilm.world"
 
@@ -25,7 +21,6 @@ object MediaApiConfig {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
 
     const val HOME_PATH = "/home"
-    const val TAB_OPERATING_PATH = "/tab-operating"
     const val SEARCH_PATH = "/subject/search"
     const val SEARCH_SUGGEST_PATH = "/subject/search-suggest"
     const val DETAIL_PATH = "/detail"
@@ -35,7 +30,14 @@ object MediaApiConfig {
     const val PLAY_PATH = "/subject/play"
     const val CAPTION_PATH = "/subject/caption"
 
-    const val DEFAULT_PER_PAGE = 20
+    const val DEFAULT_PER_PAGE = 24
+
+    val SUPPORTED_GENRES: List<String> = listOf(
+        "ALL", "Action", "Adventure", "Animation", "Biography", "Comedy",
+        "Crime", "Documentary", "Drama", "Family", "Fantasy", "History",
+        "Horror", "Music", "Mystery", "Romance", "Sci-Fi", "Sport",
+        "Thriller", "War", "Western",
+    )
 
     enum class TabId(val value: Int) {
         ALL(0),
