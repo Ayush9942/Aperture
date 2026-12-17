@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
@@ -17,6 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,37 +40,63 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     libraryRepository: LibraryRepository,
+    private val preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val feedStates = mutableMapOf<MediaApiConfig.TabId, MutableStateFlow<HomeUiState>>()
     private val filterCache = mutableMapOf<Pair<MediaApiConfig.TabId, String>, List<MediaItem>>()
     private val tabLoadJobs = mutableMapOf<MediaApiConfig.TabId, Job>()
 
+    private val allowNsfwFlow = preferencesRepository.preferences
+        .map { it.allowNsfwContent }
+        .distinctUntilChanged()
+
+    @Volatile
+    private var currentAllowNsfw: Boolean = false
+
+    init {
+        viewModelScope.launch {
+            allowNsfwFlow.collect { allowed ->
+                currentAllowNsfw = allowed
+            }
+        }
+        viewModelScope.launch {
+            allowNsfwFlow.drop(1).collect {
+                filterCache.clear()
+                feedStates.keys.toList().forEach { tabId ->
+                    loadTab(tabId, forceRefresh = true)
+                }
+            }
+        }
+    }
+
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
-        libraryRepository.observeContinueWatching()
-            .map { list -> list.filter { !ContentSafetyFilter.isNsfwText(it.title) } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        combine(libraryRepository.observeContinueWatching(), allowNsfwFlow) { list, allowNsfw ->
+            if (allowNsfw) list else list.filter { !ContentSafetyFilter.isNsfwText(it.title) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentlyWatched: StateFlow<List<MediaItem>> =
-        libraryRepository.observeHistory()
-            .map { list ->
-                list.distinctBy { it.subjectId }.take(15).map { entry ->
-                    MediaItem(
-                        id = entry.subjectId,
-                        detailPath = entry.detailPath,
-                        title = entry.title,
-                        posterUrl = entry.posterUrl,
-                        backdropUrl = entry.backdropUrl,
-                        category = MediaCategory.fromSubjectType(entry.categoryValue),
-                    )
-                }.filter { ContentSafetyFilter.isSafe(it) }
+        combine(libraryRepository.observeHistory(), allowNsfwFlow) { list, allowNsfw ->
+            list.distinctBy { it.subjectId }.take(15).map { entry ->
+                MediaItem(
+                    id = entry.subjectId,
+                    detailPath = entry.detailPath,
+                    title = entry.title,
+                    posterUrl = entry.posterUrl,
+                    backdropUrl = entry.backdropUrl,
+                    category = MediaCategory.fromSubjectType(entry.categoryValue),
+                )
+            }.let { items ->
+                if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchlistItems: StateFlow<List<MediaItem>> =
-        libraryRepository.observeWatchlist()
-            .map { list -> list.map { it.toMediaItem() }.filter { ContentSafetyFilter.isSafe(it) } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        combine(libraryRepository.observeWatchlist(), allowNsfwFlow) { list, allowNsfw ->
+            list.map { it.toMediaItem() }.let { items ->
+                if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
         MediaApiConfig.TabId.ALL -> listOf("All", "Movies", "TV Shows", "Anime", "Action", "Sci-Fi", "Thriller", "Comedy", "Drama")
@@ -160,7 +190,7 @@ class HomeViewModel @Inject constructor(
                     }
                 }
             }
-            .filter { ContentSafetyFilter.isSafe(it) }
+            .let { items -> if (currentAllowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) } }
             .distinctBy { it.id }
 
         flow.value = flow.value.copy(
@@ -173,7 +203,7 @@ class HomeViewModel @Inject constructor(
             mediaRepository.browseSpecificCategory(tabId, filterLabel)
                 .onSuccess { fetched ->
                     val merged = (fetched + localMatches)
-                        .filter { ContentSafetyFilter.isSafe(it) }
+                        .let { items -> if (currentAllowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) } }
                         .distinctBy { it.id }
                     if (merged.isNotEmpty()) {
                         filterCache[cacheKey] = merged

@@ -2,6 +2,7 @@ package com.aperture.app.ui.screens.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
@@ -14,6 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,14 +50,23 @@ data class SearchUiState(
 class SearchViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
+    preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
-    val recentSearches: StateFlow<List<String>> = libraryRepository.observeRecentSearches()
-        .map { list -> list.map { it.query }.filter { !ContentSafetyFilter.isNsfwText(it) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val allowNsfwFlow = preferencesRepository.preferences
+        .map { it.allowNsfwContent }
+        .distinctUntilChanged()
+
+    @Volatile
+    private var currentAllowNsfw: Boolean = false
+
+    val recentSearches: StateFlow<List<String>> =
+        combine(libraryRepository.observeRecentSearches(), allowNsfwFlow) { list, allowNsfw ->
+            list.map { it.query }.filter { allowNsfw || !ContentSafetyFilter.isNsfwText(it) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val popularSuggestions = listOf(
         "Dune", "Inception", "Interstellar", "Attack on Titan",
@@ -69,8 +82,22 @@ class SearchViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            allowNsfwFlow.collect { allowed ->
+                currentAllowNsfw = allowed
+            }
+        }
+        viewModelScope.launch {
             val trending = mediaRepository.getTrendingDiscoveryTitles()
             _uiState.value = _uiState.value.copy(trendingTitles = trending)
+        }
+        viewModelScope.launch {
+            allowNsfwFlow.drop(1).collect {
+                val trending = mediaRepository.getTrendingDiscoveryTitles()
+                _uiState.value = _uiState.value.copy(trendingTitles = trending)
+                if (_uiState.value.query.isNotBlank()) {
+                    executeSearch(page = 1, append = false)
+                }
+            }
         }
     }
 
@@ -104,7 +131,7 @@ class SearchViewModel @Inject constructor(
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
         viewModelScope.launch {
-            if (!ContentSafetyFilter.isNsfwText(q)) {
+            if (currentAllowNsfw || !ContentSafetyFilter.isNsfwText(q)) {
                 libraryRepository.recordSearch(q)
             }
             executeSearch(page = 1, append = false)
@@ -183,7 +210,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun applyFiltersAndSort(state: SearchUiState): List<MediaItem> {
-        var list = state.rawResults.filter { ContentSafetyFilter.isSafe(it) }
+        var list = if (currentAllowNsfw) state.rawResults else state.rawResults.filter { ContentSafetyFilter.isSafe(it) }
         val genre = state.selectedGenre
         if (!genre.isNullOrBlank()) {
             list = list.filter { item ->

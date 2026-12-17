@@ -82,6 +82,7 @@ class BuiltInMediaProvider(
         if (data != null) {
             val allPlayStreams = data.streams + data.hls + data.dash
             allPlayStreams.filter { it.url.isNotBlank() }.forEach { s ->
+                val normalizedUrl = if (s.url.startsWith("//")) "https:${s.url}" else s.url
                 if (firstStreamId == null && s.id.isNotBlank()) {
                     firstStreamId = s.id
                     firstStreamFormat = s.format.ifBlank { "MP4" }
@@ -90,13 +91,13 @@ class BuiltInMediaProvider(
                 streams.add(
                     StreamSource(
                         id = "${id}_${s.id}_${resInt}",
-                        url = s.url,
+                        url = normalizedUrl,
                         qualityLabel = if (resInt > 0) "${resInt}p" else s.resolutions.ifBlank { "Auto" },
                         resolution = resInt,
                         format = s.format.ifBlank {
                             when {
-                                s.url.contains(".m3u8") -> "HLS"
-                                s.url.contains(".mpd") -> "DASH"
+                                normalizedUrl.contains(".m3u8") -> "HLS"
+                                normalizedUrl.contains(".mpd") -> "DASH"
                                 else -> "MP4"
                             }
                         },
@@ -123,16 +124,28 @@ class BuiltInMediaProvider(
                     serializer = H5CaptionDataModel.serializer(),
                     useCache = true,
                 )
+            }.getOrNull() ?: runCatching {
+                httpClient.get(
+                    path = MediaApiConfig.CAPTION_PATH,
+                    params = mapOf(
+                        "id" to firstStreamId!!,
+                        "subjectId" to subjectId,
+                        "detailPath" to slug,
+                    ),
+                    serializer = H5CaptionDataModel.serializer(),
+                    useCache = true,
+                )
             }.getOrNull()
 
             captionsData?.captions?.forEach { cap ->
                 if (cap.url.isNotBlank()) {
+                    val normalizedSubUrl = if (cap.url.startsWith("//")) "https:${cap.url}" else cap.url
                     subtitles.add(
                         SubtitleTrack(
                             id = cap.id,
                             languageCode = cap.lan,
                             languageName = cap.lanName.ifBlank { cap.lan.uppercase() },
-                            url = cap.url,
+                            url = normalizedSubUrl,
                             delayMs = cap.delay,
                         )
                     )

@@ -46,6 +46,10 @@ class MediaHttpClient @Inject constructor(
         private set
 
     @Volatile
+    var activeApiBase: String = MediaApiConfig.API_BASE
+        private set
+
+    @Volatile
     private var cachedPlayerDomain: String? = null
     @Volatile
     private var playerDomainExpiresAtMs: Long = 0L
@@ -87,13 +91,15 @@ class MediaHttpClient @Inject constructor(
         }
     }
 
-    private suspend fun fetchToken(host: String): String = withContext(Dispatchers.IO) {
-        val url = "${MediaApiConfig.API_BASE}${MediaApiConfig.HOME_PATH}?host=$host"
+    private suspend fun fetchToken(host: String, apiBase: String = activeApiBase): String = withContext(Dispatchers.IO) {
+        val url = "$apiBase${MediaApiConfig.HOME_PATH}?host=${encode(host)}"
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", MediaApiConfig.USER_AGENT)
             .header("Referer", "https://$host/")
             .header("Origin", "https://$host")
+            .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+            .header("X-Request-Lang", "en")
             .header("Accept", "application/json")
             .get()
             .build()
@@ -165,13 +171,17 @@ class MediaHttpClient @Inject constructor(
         if (!forceRefresh && !cached.isNullOrBlank() && now < playerDomainExpiresAtMs) {
             return cached
         }
-        val domainElem = get(
-            path = MediaApiConfig.PLAYER_DOMAIN_PATH,
-            serializer = JsonElement.serializer(),
-            useCache = false,
-        )
-        val raw = (domainElem as? JsonPrimitive)?.content ?: "https://netfilm.world"
-        val clean = raw.trimEnd('/')
+        val resolved = runCatching {
+            val domainElem = get(
+                path = MediaApiConfig.PLAYER_DOMAIN_PATH,
+                serializer = JsonElement.serializer(),
+                useCache = false,
+            )
+            (domainElem as? JsonPrimitive)?.content
+        }.getOrNull()
+
+        val clean = resolved?.takeIf { it.startsWith("http") }?.trimEnd('/')
+            ?: MediaApiConfig.PLAYER_DOMAIN_FALLBACK
         cachedPlayerDomain = clean
         playerDomainExpiresAtMs = now + 5 * 60 * 1000L
         return clean
@@ -184,33 +194,99 @@ class MediaHttpClient @Inject constructor(
         episode: Int,
     ): ResolvedPlayResult = withContext(Dispatchers.IO) {
         val domain = getPlayerDomain(forceRefresh = false)
+        val encodedSlug = encode(detailPath)
+        val encodedSubjectId = encode(subjectId)
         val referer = "$domain/spa/videoPlayPage/movies/$detailPath?id=$subjectId&type=/movie/detail&detailSe=$season&detailEp=$episode&lang=en"
-        val host = activeHost
-        val token = getBearerToken(host)
-        val url = "${MediaApiConfig.API_BASE}${MediaApiConfig.PLAY_PATH}" +
-            "?subjectId=$subjectId&se=$season&ep=$episode&detailPath=$detailPath&host=$host"
 
+        val hosts = buildList {
+            add(activeHost)
+            MediaApiConfig.HOST_POOL.filterTo(this) { it != activeHost }
+        }.take(2)
+
+        var lastError: Throwable? = null
+        var lastStatus: Int? = null
+
+        for (apiBase in orderedApiBases()) {
+            for (host in hosts) {
+                val cleanHost = host.removePrefix("https://").removePrefix("http://").trimEnd('/')
+                var token = getBearerToken(cleanHost)
+                val url = "$apiBase${MediaApiConfig.PLAY_PATH}" +
+                    "?subjectId=$encodedSubjectId&se=$season&ep=$episode&detailPath=$encodedSlug&host=${encode(cleanHost)}"
+
+                try {
+                    var resp = executePlayOnce(url, domain, referer, token)
+                    val rotated = extractTokenFromHeaders(resp)
+                    if (rotated.isNotBlank()) {
+                        hostTokens[cleanHost] = rotated
+                        token = rotated
+                    }
+                    var raw = resp.body?.string().orEmpty()
+                    resp.close()
+
+                    val isAuthFail = resp.code == 401 ||
+                        (resp.code == 400 && raw.contains("invalid token", ignoreCase = true))
+
+                    if (isAuthFail) {
+                        hostTokens.remove(cleanHost)
+                        tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
+                        token = fetchToken(cleanHost, apiBase)
+                        if (token.isNotBlank()) {
+                            resp = executePlayOnce(url, domain, referer, token)
+                            val rotated2 = extractTokenFromHeaders(resp)
+                            if (rotated2.isNotBlank()) hostTokens[cleanHost] = rotated2
+                            raw = resp.body?.string().orEmpty()
+                            resp.close()
+                        }
+                    }
+
+                    if (!resp.isSuccessful) {
+                        lastStatus = resp.code
+                        if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
+                            break
+                        }
+                        continue
+                    }
+
+                    val dataJson = unwrapEnvelope(raw)
+                    val data = json.decodeFromString(H5PlayDataModel.serializer(), dataJson)
+                    activeHost = cleanHost
+                    activeApiBase = apiBase
+                    return@withContext ResolvedPlayResult(data = data, referer = referer)
+                } catch (e: IOException) {
+                    lastError = e
+                    appLogger.w("MediaHttpClient", "resolvePlay failed on $apiBase ($cleanHost): ${e.message}")
+                } catch (e: ApiException) {
+                    lastError = e
+                    appLogger.w("MediaHttpClient", "resolvePlay API error on $apiBase ($cleanHost): ${e.message}")
+                }
+            }
+            if (lastStatus == 404 || lastStatus == 400) break
+        }
+
+        val errMsg = "Player resolution failed (lastStatus=$lastStatus, msg=${lastError?.message})"
+        appLogger.e("MediaHttpClient", errMsg, lastError)
+        throw ApiException(errMsg, lastError)
+    }
+
+    private fun executePlayOnce(
+        url: String,
+        domain: String,
+        referer: String,
+        token: String,
+    ): okhttp3.Response {
         val reqBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", MediaApiConfig.USER_AGENT)
             .header("Referer", referer)
+            .header("Origin", domain)
+            .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+            .header("X-Request-Lang", "en")
             .header("Accept", "application/json")
             .get()
         if (token.isNotBlank()) {
             reqBuilder.header("Authorization", "Bearer $token")
         }
-
-        okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            val rotated = extractTokenFromHeaders(resp)
-            if (rotated.isNotBlank()) hostTokens[host] = rotated
-            if (!resp.isSuccessful) {
-                throw ApiException("Player HTTP ${resp.code}")
-            }
-            val raw = resp.body?.string().orEmpty()
-            val dataJson = unwrapEnvelope(raw)
-            val data = json.decodeFromString(H5PlayDataModel.serializer(), dataJson)
-            ResolvedPlayResult(data = data, referer = referer)
-        }
+        return okHttpClient.newCall(reqBuilder.build()).execute()
     }
 
     private suspend fun executeWithFallback(
@@ -232,59 +308,73 @@ class MediaHttpClient @Inject constructor(
         var lastStatus: Int? = null
         var lastBody: String? = null
 
-        for (host in hosts) {
-            val cleanHost = host.removePrefix("https://").removePrefix("http://").trimEnd('/')
-            val urlWithHost = appendHostParam("${MediaApiConfig.API_BASE}$pathAndQuery", cleanHost)
-            var token = getBearerToken(cleanHost)
+        for (apiBase in orderedApiBases().take(2)) {
+            var shouldTryNextOrigin = false
+            for (host in hosts) {
+                val cleanHost = host.removePrefix("https://").removePrefix("http://").trimEnd('/')
+                val urlWithHost = appendHostParam("$apiBase$pathAndQuery", cleanHost)
+                var token = getBearerToken(cleanHost)
 
-            try {
-                var resp = executeOnce(method, urlWithHost, body, cleanHost, token)
-                val rotated = extractTokenFromHeaders(resp)
-                if (rotated.isNotBlank()) {
-                    hostTokens[cleanHost] = rotated
-                    token = rotated
-                }
-
-                var rawBody = resp.body?.string().orEmpty()
-                resp.close()
-
-                val isAuthFail = resp.code == 401 ||
-                    (resp.code == 400 && rawBody.contains("invalid token", ignoreCase = true))
-
-                if (isAuthFail) {
-                    hostTokens.remove(cleanHost)
-                    tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
-                    token = fetchToken(cleanHost)
-                    if (token.isNotBlank()) {
-                        resp = executeOnce(method, urlWithHost, body, cleanHost, token)
-                        val rotated2 = extractTokenFromHeaders(resp)
-                        if (rotated2.isNotBlank()) hostTokens[cleanHost] = rotated2
-                        rawBody = resp.body?.string().orEmpty()
-                        resp.close()
+                try {
+                    var resp = executeOnce(method, urlWithHost, body, cleanHost, token)
+                    val rotated = extractTokenFromHeaders(resp)
+                    if (rotated.isNotBlank()) {
+                        hostTokens[cleanHost] = rotated
+                        token = rotated
                     }
-                }
 
-                if (!resp.isSuccessful) {
-                    lastStatus = resp.code
-                    lastBody = rawBody
-                    // Fail fast when endpoint/payload is invalid or rate-limited
-                    if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
-                        break
+                    var rawBody = resp.body?.string().orEmpty()
+                    resp.close()
+
+                    val isAuthFail = resp.code == 401 ||
+                        (resp.code == 400 && rawBody.contains("invalid token", ignoreCase = true))
+
+                    if (isAuthFail) {
+                        hostTokens.remove(cleanHost)
+                        tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
+                        token = fetchToken(cleanHost, apiBase)
+                        if (token.isNotBlank()) {
+                            resp = executeOnce(method, urlWithHost, body, cleanHost, token)
+                            val rotated2 = extractTokenFromHeaders(resp)
+                            if (rotated2.isNotBlank()) hostTokens[cleanHost] = rotated2
+                            rawBody = resp.body?.string().orEmpty()
+                            resp.close()
+                        }
                     }
-                    continue
-                }
 
-                activeHost = cleanHost
-                return@withContext unwrapEnvelope(rawBody)
-            } catch (e: IOException) {
-                lastError = e
-                appLogger.w("MediaHttpClient", "Host $cleanHost failed: ${e.message}")
+                    if (!resp.isSuccessful) {
+                        lastStatus = resp.code
+                        lastBody = rawBody
+                        if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
+                            shouldTryNextOrigin = false
+                            break
+                        }
+                        if (resp.code >= 500) {
+                            shouldTryNextOrigin = true
+                        }
+                        continue
+                    }
+
+                    activeHost = cleanHost
+                    activeApiBase = apiBase
+                    return@withContext unwrapEnvelope(rawBody)
+                } catch (e: IOException) {
+                    lastError = e
+                    shouldTryNextOrigin = true
+                    appLogger.w("MediaHttpClient", "Host $cleanHost on $apiBase failed: ${e.message}")
+                }
             }
+            if (!shouldTryNextOrigin) break
         }
 
         val errMsg = "All hosts failed (lastStatus=$lastStatus, body=${lastBody?.take(120)})"
         appLogger.e("MediaHttpClient", errMsg, lastError)
         throw ApiException(errMsg, lastError)
+    }
+
+    private fun orderedApiBases(): List<String> = buildList {
+        add(activeApiBase)
+        MediaApiConfig.API_BASES.filterTo(this) { it != activeApiBase }
     }
 
     private fun executeOnce(
@@ -329,12 +419,14 @@ class MediaHttpClient @Inject constructor(
     private fun buildPathWithParams(path: String, params: Map<String, String>): String {
         if (params.isEmpty()) return path
         val query = params.entries.joinToString("&") { (k, v) ->
-            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+            "${encode(k)}=${encode(v)}"
         }
         return if (path.contains('?')) "$path&$query" else "$path?$query"
     }
 
     private fun appendHostParam(url: String, host: String): String {
-        return if (url.contains('?')) "$url&host=$host" else "$url?host=$host"
+        return if (url.contains('?')) "$url&host=${encode(host)}" else "$url?host=${encode(host)}"
     }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }

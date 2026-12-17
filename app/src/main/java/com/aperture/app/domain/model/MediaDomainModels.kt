@@ -139,4 +139,5 @@ data class UserPreferences(
     val subtitleFontSizeSp: Float = 18f,
     val amoledBlackMode: Boolean = true,
     val subtleBlurEnabled: Boolean = true,
+    val allowNsfwContent: Boolean = false,
 )

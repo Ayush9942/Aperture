@@ -31,6 +31,7 @@ class UserPreferencesRepository @Inject constructor(
         val SUBTITLE_FONT_SIZE = floatPreferencesKey("subtitle_font_size")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val SUBTLE_BLUR = booleanPreferencesKey("subtle_blur")
+        val ALLOW_NSFW_CONTENT = booleanPreferencesKey("allow_nsfw_content")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -44,6 +45,7 @@ class UserPreferencesRepository @Inject constructor(
             subtitleFontSizeSp = prefs[Keys.SUBTITLE_FONT_SIZE] ?: 18f,
             amoledBlackMode = prefs[Keys.AMOLED_BLACK] ?: true,
             subtleBlurEnabled = prefs[Keys.SUBTLE_BLUR] ?: true,
+            allowNsfwContent = prefs[Keys.ALLOW_NSFW_CONTENT] ?: false,
         )
     }
 
@@ -81,5 +83,9 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateSubtleBlur(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SUBTLE_BLUR] = enabled }
+    }
+
+    suspend fun updateAllowNsfwContent(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALLOW_NSFW_CONTENT] = enabled }
     }
 }

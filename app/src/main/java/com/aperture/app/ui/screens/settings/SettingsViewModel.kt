@@ -98,6 +98,11 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateSubtleBlur(enabled)
     }
 
+    fun setAllowNsfwContent(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateAllowNsfwContent(enabled)
+        mediaRepository.clearFeedCacheOnly()
+    }
+
     fun setPlaybackSpeed(speed: Float) = viewModelScope.launch {
         preferencesRepository.updatePlaybackSpeed(speed)
     }

@@ -3,6 +3,14 @@ package com.aperture.app.data.remote
 object MediaApiConfig {
     const val API_BASE = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
 
+    val API_BASES: List<String> = listOf(
+        API_BASE,
+        "https://h5.aoneroom.com/wefeed-h5api-bff",
+        "https://api6.aoneroom.com/wefeed-h5api-bff",
+    )
+
+    const val PLAYER_DOMAIN_FALLBACK = "https://netfilm.world"
+
     val HOST_POOL: List<String> = listOf(
         "moviebox.ph",
         "movie-box.co",

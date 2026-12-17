@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -102,6 +103,19 @@ fun SettingsScreen(
                     subtitle = "Subtle translucent panels and hairline borders",
                     checked = prefs.subtleBlurEnabled,
                     onCheckedChange = viewModel::setSubtleBlur,
+                )
+            }
+        }
+
+        // Content & Safety
+        item {
+            SettingsSection(title = "Content & Safety") {
+                SettingsToggleRow(
+                    title = "Allow NSFW / 18+ Content",
+                    subtitle = "Show adult, erotic, ecchi, and 18+ movies, series, and anime",
+                    checked = prefs.allowNsfwContent,
+                    onCheckedChange = viewModel::setAllowNsfwContent,
+                    modifier = Modifier.testTag("settings_allow_nsfw_toggle"),
                 )
             }
         }
@@ -408,9 +422,10 @@ private fun SettingsToggleRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
