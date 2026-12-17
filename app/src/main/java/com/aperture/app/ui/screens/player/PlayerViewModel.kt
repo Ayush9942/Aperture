@@ -2,10 +2,10 @@ package com.aperture.app.ui.screens.player
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
-import com.aperture.app.domain.model.StreamSource
-import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,7 +22,9 @@ import javax.inject.Inject
 class PlayerViewModel @Inject constructor(
     val okHttpClient: OkHttpClient,
     private val libraryRepository: LibraryRepository,
-    preferencesRepository: UserPreferencesRepository,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val providerManager: PlaybackProviderManager,
+    private val appLogger: AppLogger,
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
@@ -30,6 +32,9 @@ class PlayerViewModel @Inject constructor(
 
     private val _savedPositionMs = MutableStateFlow(0L)
     val savedPositionMs: StateFlow<Long> = _savedPositionMs.asStateFlow()
+
+    private val _isSwitchingEpisode = MutableStateFlow(false)
+    val isSwitchingEpisode: StateFlow<Boolean> = _isSwitchingEpisode.asStateFlow()
 
     fun loadResumePosition(payload: PlaybackLaunchPayload, resumeEnabled: Boolean) {
         if (!resumeEnabled) {
@@ -65,5 +70,54 @@ class PlayerViewModel @Inject constructor(
                 durationMs = durationMs,
             )
         }
+    }
+
+    fun switchEpisode(
+        current: PlaybackLaunchPayload,
+        targetEpisode: Int,
+        onResolved: (PlaybackLaunchPayload) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_isSwitchingEpisode.value || targetEpisode < 1) return
+        viewModelScope.launch {
+            _isSwitchingEpisode.value = true
+            runCatching {
+                val results = providerManager.resolveAll(
+                    subjectId = current.subjectId,
+                    detailPath = current.detailPath,
+                    season = current.season,
+                    episode = targetEpisode,
+                    title = current.title,
+                )
+                val allStreams = results.flatMap { it.streams }
+                val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
+                if (allStreams.isEmpty()) {
+                    throw IllegalStateException("No playable streams found for Episode $targetEpisode")
+                }
+                current.copy(
+                    episode = targetEpisode,
+                    streams = allStreams,
+                    subtitles = allSubtitles,
+                    initialStreamIndex = 0,
+                )
+            }.onSuccess { nextPayload ->
+                _isSwitchingEpisode.value = false
+                onResolved(nextPayload)
+            }.onFailure { err ->
+                _isSwitchingEpisode.value = false
+                appLogger.e("PlayerViewModel", "Episode switch failed (ep=$targetEpisode)", err)
+                onError(err.message ?: "Failed to load Episode $targetEpisode")
+            }
+        }
+    }
+
+    fun updateSubtitleFontSize(sizeSp: Float) {
+        viewModelScope.launch {
+            preferencesRepository.updateSubtitleFontSize(sizeSp)
+        }
+    }
+
+    fun logPlaybackError(message: String, throwable: Throwable? = null) {
+        appLogger.e("PlayerScreen", message, throwable)
     }
 }

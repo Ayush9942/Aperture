@@ -42,6 +42,7 @@ data class PlaybackLaunchPayload(
     val categoryValue: Int,
     val season: Int,
     val episode: Int,
+    val totalEpisodesInSeason: Int = 0,
     val streams: List<StreamSource>,
     val subtitles: List<SubtitleTrack>,
     val initialStreamIndex: Int = 0,
@@ -165,6 +166,9 @@ class DetailsViewModel @Inject constructor(
             )
 
             if (!openSheetOnly && allStreams.isNotEmpty()) {
+                val seasonTotalEps = detail.seasons
+                    .firstOrNull { it.seasonNumber == effectiveSeason }
+                    ?.totalEpisodes ?: 0
                 onReadyToPlay(
                     PlaybackLaunchPayload(
                         subjectId = subjectId,
@@ -175,6 +179,7 @@ class DetailsViewModel @Inject constructor(
                         categoryValue = detail.item.category.subjectTypeValue,
                         season = effectiveSeason,
                         episode = effectiveEpisode,
+                        totalEpisodesInSeason = seasonTotalEps,
                         streams = allStreams,
                         subtitles = allSubtitles,
                     )
@@ -190,6 +195,9 @@ class DetailsViewModel @Inject constructor(
         val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
         val idx = allStreams.indexOfFirst { it.id == stream.id }.coerceAtLeast(0)
         val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
+        val seasonTotalEps = detail.seasons
+            .firstOrNull { it.seasonNumber == _uiState.value.selectedSeason }
+            ?.totalEpisodes ?: 0
         return PlaybackLaunchPayload(
             subjectId = subjectId,
             detailPath = detail.item.detailPath.ifBlank { detailPath },
@@ -199,6 +207,7 @@ class DetailsViewModel @Inject constructor(
             categoryValue = detail.item.category.subjectTypeValue,
             season = if (isSeries) _uiState.value.selectedSeason else 0,
             episode = if (isSeries) _uiState.value.selectedEpisode else 0,
+            totalEpisodesInSeason = if (isSeries) seasonTotalEps else 0,
             streams = allStreams,
             subtitles = allSubtitles,
             initialStreamIndex = idx,
