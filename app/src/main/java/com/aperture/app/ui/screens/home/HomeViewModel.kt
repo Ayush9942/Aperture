@@ -25,6 +25,9 @@ data class HomeUiState(
     val isRefreshing: Boolean = false,
     val feed: HomeFeed? = null,
     val error: String? = null,
+    val selectedFilter: String = "All",
+    val isLoadingFilter: Boolean = false,
+    val filteredItems: List<MediaItem> = emptyList(),
 )
 
 @HiltViewModel
@@ -34,6 +37,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val feedStates = mutableMapOf<MediaApiConfig.TabId, MutableStateFlow<HomeUiState>>()
+    private val filterCache = mutableMapOf<Pair<MediaApiConfig.TabId, String>, List<MediaItem>>()
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         libraryRepository.observeContinueWatching()
@@ -60,6 +64,13 @@ class HomeViewModel @Inject constructor(
             .map { list -> list.map { it.toMediaItem() } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
+        MediaApiConfig.TabId.ALL -> listOf("All", "Movies", "TV Shows", "Anime", "Action", "Sci-Fi", "Thriller", "Comedy", "Drama")
+        MediaApiConfig.TabId.MOVIE -> listOf("All", "Action", "Sci-Fi", "Horror", "Thriller", "Comedy", "Romance", "Animation", "Crime")
+        MediaApiConfig.TabId.TV_SERIES -> listOf("All", "Drama", "Crime", "Sci-Fi", "Comedy", "K-Drama", "Thriller", "Fantasy", "Docuseries")
+        MediaApiConfig.TabId.ANIME -> listOf("All", "Shonen", "Action", "Isekai", "Fantasy", "Movies", "Seinen", "Romance", "Sci-Fi", "Donghua")
+    }
+
     fun stateForTab(tabId: MediaApiConfig.TabId): StateFlow<HomeUiState> {
         val flow = feedStates.getOrPut(tabId) {
             MutableStateFlow(HomeUiState(isLoading = true)).also {
@@ -73,6 +84,7 @@ class HomeViewModel @Inject constructor(
         val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
         viewModelScope.launch {
             if (forceRefresh) {
+                filterCache.keys.removeAll { it.first == tabId }
                 if (flow.value.feed != null) {
                     flow.value = flow.value.copy(isRefreshing = true, error = null)
                 } else {
@@ -82,14 +94,18 @@ class HomeViewModel @Inject constructor(
                 flow.value = flow.value.copy(isLoading = true, error = null)
             }
 
-            mediaRepository.getHomeFeed(tabId)
+            mediaRepository.getHomeFeed(tabId, forceRefresh = forceRefresh)
                 .onSuccess { feed ->
-                    flow.value = HomeUiState(
+                    val currentFilter = flow.value.selectedFilter
+                    flow.value = flow.value.copy(
                         isLoading = false,
                         isRefreshing = false,
                         feed = feed,
                         error = null,
                     )
+                    if (currentFilter != "All") {
+                        selectFilter(tabId, currentFilter, forceReload = forceRefresh)
+                    }
                 }
                 .onFailure { err ->
                     flow.value = flow.value.copy(
@@ -97,6 +113,73 @@ class HomeViewModel @Inject constructor(
                         isRefreshing = false,
                         error = err.message ?: "Network error",
                     )
+                }
+        }
+    }
+
+    fun selectFilter(tabId: MediaApiConfig.TabId, filterLabel: String, forceReload: Boolean = false) {
+        val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
+        if (filterLabel == "All") {
+            flow.value = flow.value.copy(
+                selectedFilter = "All",
+                isLoadingFilter = false,
+                filteredItems = emptyList(),
+            )
+            return
+        }
+
+        val cacheKey = tabId to filterLabel
+        if (!forceReload) {
+            filterCache[cacheKey]?.let { cached ->
+                flow.value = flow.value.copy(
+                    selectedFilter = filterLabel,
+                    isLoadingFilter = false,
+                    filteredItems = cached,
+                )
+                return
+            }
+        }
+
+        // Seed immediately from already-loaded feed sections while live query runs
+        val localMatches = flow.value.feed?.sections.orEmpty()
+            .flatMap { sec ->
+                if (sec.title.contains(filterLabel, ignoreCase = true)) {
+                    sec.items
+                } else {
+                    sec.items.filter { item ->
+                        item.genres.any { it.contains(filterLabel, ignoreCase = true) } ||
+                            (filterLabel == "Movies" && item.category == MediaCategory.MOVIE) ||
+                            (filterLabel == "TV Shows" && item.category == MediaCategory.TV_SERIES) ||
+                            (filterLabel == "Anime" && item.category == MediaCategory.ANIME)
+                    }
+                }
+            }
+            .distinctBy { it.id }
+
+        flow.value = flow.value.copy(
+            selectedFilter = filterLabel,
+            isLoadingFilter = true,
+            filteredItems = localMatches,
+        )
+
+        viewModelScope.launch {
+            mediaRepository.browseSpecificCategory(tabId, filterLabel)
+                .onSuccess { fetched ->
+                    val merged = (fetched + localMatches).distinctBy { it.id }
+                    if (merged.isNotEmpty()) {
+                        filterCache[cacheKey] = merged
+                    }
+                    if (flow.value.selectedFilter == filterLabel) {
+                        flow.value = flow.value.copy(
+                            isLoadingFilter = false,
+                            filteredItems = merged,
+                        )
+                    }
+                }
+                .onFailure {
+                    if (flow.value.selectedFilter == filterLabel) {
+                        flow.value = flow.value.copy(isLoadingFilter = false)
+                    }
                 }
         }
     }

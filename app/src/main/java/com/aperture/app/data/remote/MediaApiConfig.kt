@@ -17,10 +17,12 @@ object MediaApiConfig {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
 
     const val HOME_PATH = "/home"
+    const val TAB_OPERATING_PATH = "/tab-operating"
     const val SEARCH_PATH = "/subject/search"
     const val SEARCH_SUGGEST_PATH = "/subject/search-suggest"
     const val DETAIL_PATH = "/detail"
     const val FILTER_PATH = "/subject/filter"
+    const val TRENDING_PATH = "/subject/trending"
     const val PLAYER_DOMAIN_PATH = "/media-player/get-domain"
     const val PLAY_PATH = "/subject/play"
     const val CAPTION_PATH = "/subject/caption"

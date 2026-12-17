@@ -65,12 +65,18 @@ data class H5OperatingSectionModel(
     val position: Int = 0,
     val title: String = "",
     val subjects: List<H5SubjectModel> = emptyList(),
+    val items: List<H5SubjectModel> = emptyList(),
+    val list: List<H5SubjectModel> = emptyList(),
+    val subjectList: List<H5SubjectModel> = emptyList(),
     val banner: H5BannerContainerModel? = null,
 )
 
 @Serializable
 data class H5HomeDataModel(
     val operatingList: List<H5OperatingSectionModel> = emptyList(),
+    val items: List<H5SubjectModel> = emptyList(),
+    val subjects: List<H5SubjectModel> = emptyList(),
+    val banners: List<H5BannerItemModel> = emptyList(),
 )
 
 @Serializable

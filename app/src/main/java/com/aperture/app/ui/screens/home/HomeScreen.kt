@@ -29,7 +29,10 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,12 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,7 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.MediaHorizontalRow
@@ -73,6 +79,7 @@ fun HomeScreen(
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlistItems.collectAsStateWithLifecycle()
+    val filterChips = remember(tabId) { viewModel.filterChipsForTab(tabId) }
 
     Box(
         modifier = Modifier
@@ -105,7 +112,7 @@ fun HomeScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 110.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         if (feed != null && feed.featuredBanners.isNotEmpty()) {
                             item(key = "hero_banners") {
@@ -135,60 +142,155 @@ fun HomeScreen(
                             }
                         }
 
-                        if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
-                            item(key = "continue_watching") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "Continue Watching",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = ApertureColors.TextPrimary,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        // Specific Content / Genre Filter Strip
+                        item(key = "category_filter_bar") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(filterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
+                                    val selected = uiState.selectedFilter == chip
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.selectFilter(tabId, chip) },
+                                        label = { Text(chip) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ApertureColors.AccentWhite,
+                                            selectedLabelColor = ApertureColors.PureBlack,
+                                            containerColor = ApertureColors.Charcoal,
+                                            labelColor = ApertureColors.TextSecondary,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = ApertureColors.GlassBorderSubtle,
+                                        ),
+                                        modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
                                     )
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        items(continueWatching, key = { it.key }) { entry ->
-                                            ContinueWatchingCard(
-                                                entry = entry,
-                                                onClick = { onResumeClick(entry) },
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
 
-                        if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
-                            item(key = "recently_watched") {
-                                MediaHorizontalRow(
-                                    title = "Recently Seen",
-                                    items = recentlyWatched,
-                                    onItemClick = onMediaClick,
-                                )
+                        if (uiState.selectedFilter != "All") {
+                            item(key = "filtered_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${uiState.selectedFilter} • $sectionTitle",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = ApertureColors.TextPrimary,
+                                    )
+                                    if (uiState.isLoadingFilter) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = ApertureColors.AccentWhite,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        if (tabId == MediaApiConfig.TabId.ALL && watchlist.isNotEmpty()) {
-                            item(key = "watchlist_row") {
-                                MediaHorizontalRow(
-                                    title = "From Your Watchlist",
-                                    items = watchlist,
-                                    onItemClick = onMediaClick,
-                                )
+                            if (!uiState.isLoadingFilter && uiState.filteredItems.isEmpty()) {
+                                item(key = "filtered_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "No titles found for ${uiState.selectedFilter} right now.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                }
+                            } else {
+                                val rows = uiState.filteredItems.chunked(3)
+                                itemsIndexed(
+                                    items = rows,
+                                    key = { rowIdx, row -> "${tabId.value}_${uiState.selectedFilter}_row_${rowIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                                ) { _, rowItems ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        rowItems.forEach { item ->
+                                            AperturePosterCard(
+                                                item = item,
+                                                onClick = { onMediaClick(item) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
                             }
-                        }
+                        } else {
+                            if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
+                                item(key = "continue_watching") {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "Continue Watching",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = ApertureColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(continueWatching, key = { it.key }) { entry ->
+                                                ContinueWatchingCard(
+                                                    entry = entry,
+                                                    onClick = { onResumeClick(entry) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
-                        if (feed != null) {
-                            itemsIndexed(
-                                items = feed.sections,
-                                key = { idx, sec -> "${tabId.value}_${idx}_${sec.title}" },
-                            ) { _, section ->
-                                MediaHorizontalRow(
-                                    title = section.title,
-                                    items = section.items,
-                                    onItemClick = onMediaClick,
-                                )
+                            if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
+                                item(key = "recently_watched") {
+                                    MediaHorizontalRow(
+                                        title = "Recently Seen",
+                                        items = recentlyWatched,
+                                        onItemClick = onMediaClick,
+                                    )
+                                }
+                            }
+
+                            if (tabId == MediaApiConfig.TabId.ALL && watchlist.isNotEmpty()) {
+                                item(key = "watchlist_row") {
+                                    MediaHorizontalRow(
+                                        title = "From Your Watchlist",
+                                        items = watchlist,
+                                        onItemClick = onMediaClick,
+                                    )
+                                }
+                            }
+
+                            if (feed != null) {
+                                itemsIndexed(
+                                    items = feed.sections,
+                                    key = { idx, sec -> "${tabId.value}_${idx}_${sec.title}" },
+                                ) { _, section ->
+                                    MediaHorizontalRow(
+                                        title = section.title,
+                                        items = section.items,
+                                        onItemClick = onMediaClick,
+                                    )
+                                }
                             }
                         }
                     }
@@ -209,7 +311,7 @@ private fun FeaturedBannerPager(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(450.dp),
+            .height(440.dp),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -244,7 +346,7 @@ private fun FeaturedBannerPager(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (item.genres.isNotEmpty()) {
@@ -338,7 +440,7 @@ private fun FeaturedBannerPager(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 36.dp),
+                    .padding(end = 20.dp, bottom = 34.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 repeat(banners.size.coerceAtMost(8)) { idx ->
