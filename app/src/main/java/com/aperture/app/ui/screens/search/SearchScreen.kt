@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -318,7 +319,7 @@ fun SearchScreen(
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(state.trendingTitles, key = { it.id }) { item ->
+                                itemsIndexed(state.trendingTitles, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
                                     AperturePosterCard(
                                         item = item,
                                         onClick = { onMediaClick(item) },

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,20 +23,22 @@ class LibraryViewModel @Inject constructor(
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         libraryRepository.observeContinueWatching()
+            .map { list -> list.filter { !ContentSafetyFilter.isNsfwText(it.title) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchlist: StateFlow<List<MediaItem>> =
         libraryRepository.observeWatchlist()
-            .map { list -> list.map { it.toMediaItem() } }
+            .map { list -> list.map { it.toMediaItem() }.filter { ContentSafetyFilter.isSafe(it) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favorites: StateFlow<List<MediaItem>> =
         libraryRepository.observeFavorites()
-            .map { list -> list.map { it.toMediaItem() } }
+            .map { list -> list.map { it.toMediaItem() }.filter { ContentSafetyFilter.isSafe(it) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val history: StateFlow<List<WatchProgressEntity>> =
         libraryRepository.observeHistory()
+            .map { list -> list.filter { !ContentSafetyFilter.isNsfwText(it.title) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun clearHistory() {

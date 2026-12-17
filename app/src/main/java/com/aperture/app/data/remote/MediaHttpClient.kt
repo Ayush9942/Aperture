@@ -38,6 +38,8 @@ class MediaHttpClient @Inject constructor(
 ) {
     private val tokenMutex = Mutex()
     private val hostTokens = ConcurrentHashMap<String, String>()
+    private val tokenAttemptTimestamps = ConcurrentHashMap<String, Long>()
+    private val tokenRetryCooldownMs = 30_000L
 
     @Volatile
     var activeHost: String = MediaApiConfig.HOST_POOL.first()
@@ -63,14 +65,24 @@ class MediaHttpClient @Inject constructor(
     suspend fun ensureInitialized(force: Boolean = false) {
         if (force) {
             hostTokens.remove(activeHost)
+            tokenAttemptTimestamps.remove(activeHost)
         }
         getBearerToken(activeHost)
     }
 
     private suspend fun getBearerToken(host: String): String {
         hostTokens[host]?.let { return it }
+        val lastAttempt = tokenAttemptTimestamps[host]
+        if (lastAttempt != null && System.currentTimeMillis() - lastAttempt < tokenRetryCooldownMs) {
+            return ""
+        }
         return tokenMutex.withLock {
             hostTokens[host]?.let { return@withLock it }
+            val recheck = tokenAttemptTimestamps[host]
+            if (recheck != null && System.currentTimeMillis() - recheck < tokenRetryCooldownMs) {
+                return@withLock ""
+            }
+            tokenAttemptTimestamps[host] = System.currentTimeMillis()
             fetchToken(host)
         }
     }
@@ -214,7 +226,7 @@ class MediaHttpClient @Inject constructor(
                 add(activeHost)
                 MediaApiConfig.HOST_POOL.filterTo(this) { it != activeHost }
             }
-        }
+        }.take(3)
 
         var lastError: Throwable? = null
         var lastStatus: Int? = null
@@ -241,6 +253,7 @@ class MediaHttpClient @Inject constructor(
 
                 if (isAuthFail) {
                     hostTokens.remove(cleanHost)
+                    tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
                     token = fetchToken(cleanHost)
                     if (token.isNotBlank()) {
                         resp = executeOnce(method, urlWithHost, body, cleanHost, token)
@@ -254,6 +267,10 @@ class MediaHttpClient @Inject constructor(
                 if (!resp.isSuccessful) {
                     lastStatus = resp.code
                     lastBody = rawBody
+                    // Fail fast when endpoint/payload is invalid or rate-limited
+                    if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
+                        break
+                    }
                     continue
                 }
 

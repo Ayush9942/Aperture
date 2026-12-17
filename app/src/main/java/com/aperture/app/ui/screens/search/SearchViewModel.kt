@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -51,7 +52,7 @@ class SearchViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     val recentSearches: StateFlow<List<String>> = libraryRepository.observeRecentSearches()
-        .map { list -> list.map { it.query } }
+        .map { list -> list.map { it.query }.filter { !ContentSafetyFilter.isNsfwText(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val popularSuggestions = listOf(
@@ -103,7 +104,9 @@ class SearchViewModel @Inject constructor(
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
         viewModelScope.launch {
-            libraryRepository.recordSearch(q)
+            if (!ContentSafetyFilter.isNsfwText(q)) {
+                libraryRepository.recordSearch(q)
+            }
             executeSearch(page = 1, append = false)
         }
     }
@@ -180,7 +183,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun applyFiltersAndSort(state: SearchUiState): List<MediaItem> {
-        var list = state.rawResults
+        var list = state.rawResults.filter { ContentSafetyFilter.isSafe(it) }
         val genre = state.selectedGenre
         if (!genre.isNullOrBlank()) {
             list = list.filter { item ->

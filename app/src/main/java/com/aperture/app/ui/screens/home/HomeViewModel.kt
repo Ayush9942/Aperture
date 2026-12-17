@@ -7,10 +7,12 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeFeed
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,9 +40,11 @@ class HomeViewModel @Inject constructor(
 
     private val feedStates = mutableMapOf<MediaApiConfig.TabId, MutableStateFlow<HomeUiState>>()
     private val filterCache = mutableMapOf<Pair<MediaApiConfig.TabId, String>, List<MediaItem>>()
+    private val tabLoadJobs = mutableMapOf<MediaApiConfig.TabId, Job>()
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         libraryRepository.observeContinueWatching()
+            .map { list -> list.filter { !ContentSafetyFilter.isNsfwText(it.title) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentlyWatched: StateFlow<List<MediaItem>> =
@@ -55,13 +59,13 @@ class HomeViewModel @Inject constructor(
                         backdropUrl = entry.backdropUrl,
                         category = MediaCategory.fromSubjectType(entry.categoryValue),
                     )
-                }
+                }.filter { ContentSafetyFilter.isSafe(it) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchlistItems: StateFlow<List<MediaItem>> =
         libraryRepository.observeWatchlist()
-            .map { list -> list.map { it.toMediaItem() } }
+            .map { list -> list.map { it.toMediaItem() }.filter { ContentSafetyFilter.isSafe(it) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
@@ -82,7 +86,8 @@ class HomeViewModel @Inject constructor(
 
     fun loadTab(tabId: MediaApiConfig.TabId, forceRefresh: Boolean = false) {
         val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
-        viewModelScope.launch {
+        tabLoadJobs[tabId]?.cancel()
+        tabLoadJobs[tabId] = viewModelScope.launch {
             if (forceRefresh) {
                 filterCache.keys.removeAll { it.first == tabId }
                 if (flow.value.feed != null) {
@@ -94,26 +99,28 @@ class HomeViewModel @Inject constructor(
                 flow.value = flow.value.copy(isLoading = true, error = null)
             }
 
-            mediaRepository.getHomeFeed(tabId, forceRefresh = forceRefresh)
-                .onSuccess { feed ->
-                    val currentFilter = flow.value.selectedFilter
-                    flow.value = flow.value.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        feed = feed,
-                        error = null,
-                    )
-                    if (currentFilter != "All") {
-                        selectFilter(tabId, currentFilter, forceReload = forceRefresh)
+            mediaRepository.observeHomeFeed(tabId, forceRefresh = forceRefresh).collect { result ->
+                result
+                    .onSuccess { feed ->
+                        val currentFilter = flow.value.selectedFilter
+                        flow.value = flow.value.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            feed = feed,
+                            error = null,
+                        )
+                        if (currentFilter != "All") {
+                            selectFilter(tabId, currentFilter, forceReload = forceRefresh)
+                        }
                     }
-                }
-                .onFailure { err ->
-                    flow.value = flow.value.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = err.message ?: "Network error",
-                    )
-                }
+                    .onFailure { err ->
+                        flow.value = flow.value.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = err.message ?: "Network error",
+                        )
+                    }
+            }
         }
     }
 
@@ -140,7 +147,6 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        // Seed immediately from already-loaded feed sections while live query runs
         val localMatches = flow.value.feed?.sections.orEmpty()
             .flatMap { sec ->
                 if (sec.title.contains(filterLabel, ignoreCase = true)) {
@@ -154,6 +160,7 @@ class HomeViewModel @Inject constructor(
                     }
                 }
             }
+            .filter { ContentSafetyFilter.isSafe(it) }
             .distinctBy { it.id }
 
         flow.value = flow.value.copy(
@@ -165,7 +172,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             mediaRepository.browseSpecificCategory(tabId, filterLabel)
                 .onSuccess { fetched ->
-                    val merged = (fetched + localMatches).distinctBy { it.id }
+                    val merged = (fetched + localMatches)
+                        .filter { ContentSafetyFilter.isSafe(it) }
+                        .distinctBy { it.id }
                     if (merged.isNotEmpty()) {
                         filterCache[cacheKey] = merged
                     }

@@ -341,8 +341,8 @@ fun MediaHorizontalRow(
 fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.55f,
+        initialValue = 0.45f,
+        targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
             animation = tween(850),
             repeatMode = RepeatMode.Reverse,
@@ -357,17 +357,30 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ApertureBrandMark()
+            Text(
+                text = "Loading catalog…",
+                style = MaterialTheme.typography.labelMedium,
+                color = ApertureColors.TextSecondary,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(360.dp)
+                .height(310.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(shimmerColor),
+                .background(shimmerColor)
+                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(20.dp)),
         )
         repeat(2) {
             Box(
                 modifier = Modifier
-                    .width(140.dp)
+                    .width(150.dp)
                     .height(20.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(shimmerColor),
@@ -379,7 +392,8 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
                             .width(120.dp)
                             .height(180.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(shimmerColor),
+                            .background(shimmerColor)
+                            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
                     )
                 }
             }
