@@ -35,6 +35,7 @@ data class DetailsUiState(
 
 data class PlaybackLaunchPayload(
     val subjectId: String,
+    val detailPath: String,
     val title: String,
     val posterUrl: String,
     val backdropUrl: String,
@@ -55,6 +56,7 @@ class DetailsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val subjectId: String = checkNotNull(savedStateHandle["subjectId"])
+    val detailPath: String = savedStateHandle["slug"] ?: ""
 
     private val _uiState = MutableStateFlow(DetailsUiState())
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
@@ -78,7 +80,7 @@ class DetailsViewModel @Inject constructor(
     fun loadDetails() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-            mediaRepository.getDetails(subjectId)
+            mediaRepository.getDetails(subjectId, detailPath)
                 .onSuccess { detail ->
                     val firstSeason = detail.seasons.firstOrNull()?.seasonNumber ?: 1
                     _uiState.value = _uiState.value.copy(
@@ -138,8 +140,10 @@ class DetailsViewModel @Inject constructor(
                 selectedEpisode = if (isSeries) effectiveEpisode else 1,
             )
 
+            val resolvedSlug = detail.item.detailPath.ifBlank { detailPath }
             val results = providerManager.resolveAll(
                 subjectId = subjectId,
+                detailPath = resolvedSlug,
                 season = effectiveSeason,
                 episode = effectiveEpisode,
                 title = detail.item.title,
@@ -159,6 +163,7 @@ class DetailsViewModel @Inject constructor(
                 onReadyToPlay(
                     PlaybackLaunchPayload(
                         subjectId = subjectId,
+                        detailPath = resolvedSlug,
                         title = detail.item.title,
                         posterUrl = detail.item.posterUrl,
                         backdropUrl = detail.item.backdropUrl,
@@ -182,6 +187,7 @@ class DetailsViewModel @Inject constructor(
         val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
         return PlaybackLaunchPayload(
             subjectId = subjectId,
+            detailPath = detail.item.detailPath.ifBlank { detailPath },
             title = detail.item.title,
             posterUrl = detail.item.posterUrl,
             backdropUrl = detail.item.backdropUrl,

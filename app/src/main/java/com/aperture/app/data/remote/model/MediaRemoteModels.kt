@@ -19,105 +19,58 @@ data class ImageModel(
     val size: Long = 0L,
     val format: String = "",
     val thumbnail: String = "",
-    val averageHueLight: String? = null,
-    val averageHueDark: String? = null,
 )
 
 @Serializable
-data class PlayUrlModel(
-    val playUrl: String? = null,
-    val urlType: String = "",
-)
-
-@Serializable
-data class MiniSubjectModel(
+data class H5SubjectModel(
     val subjectId: String = "",
-    val title: String = "",
-    val releaseDate: String = "",
-    val genre: JsonElement? = null,
-    val cover: ImageModel? = null,
     val subjectType: Int = 0,
-    val detailUrl: String? = null,
-    val playUrl: PlayUrlModel? = null,
-    val duration: Int? = null,
-)
-
-@Serializable
-data class HomepageSubjectModel(
-    val subjectId: String = "",
     val title: String = "",
-    val releaseDate: String = "",
-    val genre: JsonElement? = null,
-    val cover: ImageModel? = null,
-    val subjectType: Int = 0,
-    val detailUrl: String? = null,
-    val playUrl: PlayUrlModel? = null,
-    val duration: Int? = null,
-    val rate: Int = 0,
-    val imdbRate: String = "",
-    val imdbRatingValue: String = "",
-    val seconds: Int = 0,
     val description: String = "",
+    val releaseDate: String = "",
+    val duration: Int = 0,
+    val durationSeconds: Int = 0,
+    val genre: JsonElement? = null,
+    val cover: ImageModel? = null,
+    val stills: ImageModel? = null,
     val countryName: String = "",
-    val hasResource: Boolean = false,
+    val imdbRatingValue: String = "",
+    val detailPath: String = "",
     val corner: String = "",
-    val tag: String = "",
-)
-
-@Serializable
-data class BannerItemModel(
-    val image: ImageModel? = null,
-    val content: String = "",
-    val deepLink: String = "",
-    val subjectId: String = "",
     val hasResource: Boolean = false,
-    val subject: MiniSubjectModel? = null,
+    val contentRating: String = "",
+    val aka: String = "",
+    @SerialName("seNum") val seasonNumbers: Int = 0,
+    val dubs: List<DubModel> = emptyList(),
+    val trailer: TrailerModel? = null,
 )
 
 @Serializable
-data class BannerModel(
-    val interval: String = "",
-    val autoPlay: Boolean = true,
-    val banners: List<BannerItemModel> = emptyList(),
-    val style: String = "",
-)
-
-@Serializable
-data class CustomDataItemModel(
+data class H5BannerItemModel(
     val image: ImageModel? = null,
-    val content: String = "",
-    val deepLink: String = "",
+    val title: String = "",
     val subjectId: String = "",
-    val hasResource: Boolean = false,
-    val subject: MiniSubjectModel? = null,
+    val detailPath: String = "",
+    val subject: H5SubjectModel? = null,
 )
 
 @Serializable
-data class CustomDataModel(
-    val rowCount: Int = 0,
-    val items: List<CustomDataItemModel>? = null,
-    val hiddenTitle: Boolean = false,
-    val showLine: Int = 0,
+data class H5BannerContainerModel(
+    val items: List<H5BannerItemModel> = emptyList(),
 )
 
 @Serializable
-data class HomepageSectionModel(
+data class H5OperatingSectionModel(
     val type: String = "",
     val position: Int = 0,
     val title: String = "",
-    val subjects: List<HomepageSubjectModel> = emptyList(),
-    val banner: BannerModel? = null,
-    val customData: CustomDataModel? = null,
-    val styleTemplate: String? = null,
+    val subjects: List<H5SubjectModel> = emptyList(),
+    val banner: H5BannerContainerModel? = null,
 )
 
 @Serializable
-data class RootHomepageModel(
-    val tabId: Int = 0,
-    val items: List<HomepageSectionModel> = emptyList(),
-    val version: String = "",
-    val trendingTitle: String = "",
-    val groupPos: Int = 0,
+data class H5HomeDataModel(
+    val operatingList: List<H5OperatingSectionModel> = emptyList(),
 )
 
 @Serializable
@@ -127,6 +80,15 @@ data class PagerModel(
     val page: Int = 1,
     val perPage: Int = 20,
     val totalCount: Int = 0,
+)
+
+@Serializable
+data class H5SearchDataModel(
+    val pager: PagerModel = PagerModel(),
+    val items: List<H5SubjectModel> = emptyList(),
+    val list: List<H5SubjectModel> = emptyList(),
+    val subjects: List<H5SubjectModel> = emptyList(),
+    val total: Int = 0,
 )
 
 @Serializable
@@ -153,12 +115,6 @@ data class VideoAddressModel(
     val definition: String = "",
     val url: String = "",
     val duration: Int = 0,
-    val width: Int = 0,
-    val height: Int = 0,
-    val size: Long = 0L,
-    val fps: Int = 0,
-    val bitrate: Int = 0,
-    val type: Int = 0,
 )
 
 @Serializable
@@ -182,97 +138,17 @@ data class SeasonItemModel(
 )
 
 @Serializable
-data class SeasonsModel(
-    val subjectId: String = "",
-    val subjectType: Int = 0,
+data class H5ResourceInfoModel(
     val seasons: List<SeasonItemModel> = emptyList(),
-)
-
-@Serializable
-data class ResultsSubjectModel(
-    val subjectId: String = "",
-    val subjectType: Int = 0,
-    val title: String = "",
-    val description: String = "",
-    val releaseDate: String = "",
-    val duration: String = "",
-    val genre: JsonElement? = null,
-    val cover: ImageModel? = null,
-    val countryName: String = "",
-    val language: JsonElement? = null,
-    val imdbRatingValue: String = "",
-    val staffList: List<StaffModel> = emptyList(),
-    val hasResource: Boolean = false,
-    val durationSeconds: Int = 0,
-    val stills: ImageModel? = null,
-    val trailer: TrailerModel? = null,
-    val contentRating: String = "",
-    val postTitle: String = "",
-    val aka: String = "",
-    @SerialName("seNum") val seasonNumbers: Int = 0,
-    val viewers: Long = 0L,
-    val category: String = "",
-    val corner: String = "",
-    val detailUrl: String? = null,
-    val playUrl: PlayUrlModel? = null,
-    val season: Int = 0,
-    val dubs: List<DubModel> = emptyList(),
-)
-
-@Serializable
-data class RootSearchResultsModel(
-    val pager: PagerModel = PagerModel(),
-    val items: List<ResultsSubjectModel> = emptyList(),
-    val subjectType: Int = 0,
-)
-
-@Serializable
-data class VideoFileMetadata(
-    val episode: Int = 0,
-    val title: String = "",
-    val resourceLink: String = "",
-    val linkType: Int = 0,
-    val size: Long = 0L,
+    val source: String = "",
     val uploadBy: String = "",
-    val resourceId: String = "",
-    val postId: String = "",
-    val se: Int = 0,
-    val ep: Int = 0,
-    val sourceUrl: String = "",
-    val resolution: Int = 0,
-    val codecName: String = "",
-    val duration: Int = 0,
-    val requireMemberType: Int = 0,
 )
 
 @Serializable
-data class RootDownloadableFilesDetailModel(
-    val pager: PagerModel = PagerModel(),
-    val list: List<VideoFileMetadata> = emptyList(),
-    val subjectId: String = "",
-    val subjectType: Int = 0,
-    val subjectTitle: String = "",
-    val totalEpisode: Int = 0,
-    val description: String = "",
-    val releaseDate: String = "",
-    val countryName: String = "",
-    val durationSeconds: Int = 0,
-)
-
-@Serializable
-data class CaptionFileMetadata(
-    val id: String = "",
-    val lan: String = "",
-    val lanName: String = "",
-    val url: String = "",
-    val size: Long = 0L,
-    val delay: Int = 0,
-)
-
-@Serializable
-data class RootCaptionFileMetadata(
-    val extCaptions: List<CaptionFileMetadata> = emptyList(),
-    val subjectId: String = "",
+data class H5DetailDataModel(
+    val subject: H5SubjectModel? = null,
+    val stars: List<StaffModel> = emptyList(),
+    val resource: H5ResourceInfoModel? = null,
 )
 
 @Serializable
@@ -287,12 +163,26 @@ data class PlayInfoStream(
 )
 
 @Serializable
-data class RootPlayInfoModel(
+data class H5PlayDataModel(
     val streams: List<PlayInfoStream> = emptyList(),
-    val streamList: List<PlayInfoStream> = emptyList(),
     val hls: List<PlayInfoStream> = emptyList(),
     val dash: List<PlayInfoStream> = emptyList(),
-    val signCookie: String = "",
     val hasResource: Boolean = false,
     val freeNum: Int = 0,
+    val limited: Boolean = false,
+)
+
+@Serializable
+data class CaptionFileMetadata(
+    val id: String = "",
+    val lan: String = "",
+    val lanName: String = "",
+    val url: String = "",
+    val size: Long = 0L,
+    val delay: Int = 0,
+)
+
+@Serializable
+data class H5CaptionDataModel(
+    val captions: List<CaptionFileMetadata> = emptyList(),
 )

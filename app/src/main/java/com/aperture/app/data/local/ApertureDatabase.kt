@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "library_items")
 data class LibraryItemEntity(
     @PrimaryKey val subjectId: String,
+    val detailPath: String = "",
     val title: String,
     val posterUrl: String,
     val backdropUrl: String,
@@ -29,6 +30,7 @@ data class LibraryItemEntity(
 data class WatchProgressEntity(
     @PrimaryKey val key: String, // "$subjectId:$season:$episode"
     val subjectId: String,
+    val detailPath: String = "",
     val title: String,
     val posterUrl: String,
     val backdropUrl: String,
@@ -145,7 +147,7 @@ interface RecentSearchDao {
         ProviderEntity::class,
         RecentSearchEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class ApertureDatabase : RoomDatabase() {

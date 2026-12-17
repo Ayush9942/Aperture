@@ -1,33 +1,30 @@
 package com.aperture.app.data.remote
 
 object MediaApiConfig {
+    const val API_BASE = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
+
     val HOST_POOL: List<String> = listOf(
-        "https://apig.inmoviebox.com",
-        "https://api3.aoneroom.com",
-        "https://api4.aoneroom.com",
-        "https://api5.aoneroom.com",
-        "https://api6.aoneroom.com",
-        "https://api4sg.aoneroom.com",
-        "https://api6sg.aoneroom.com",
-        "https://api.inmoviebox.com",
+        "moviebox.ph",
+        "movie-box.co",
+        "movieboxonline.net",
+        "movieboxhd.net",
+        "123moviesfree.club",
+        "sflix.film",
+        "netnaija.film",
     )
 
-    const val BOOTSTRAP_URL =
-        "https://apig.inmoviebox.com/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1"
+    const val USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
 
-    const val MAIN_PAGE_PATH = "/wefeed-mobile-bff/tab-operating"
-    const val SEARCH_PATH = "/wefeed-mobile-bff/subject-api/search"
-    const val SEARCH_PATH_V2 = "/wefeed-mobile-bff/subject-api/search/v2"
-    const val SUBJECT_GET_PATH = "/wefeed-mobile-bff/subject-api/get"
-    const val SEASON_INFO_PATH = "/wefeed-mobile-bff/subject-api/season-info"
-    const val PLAY_INFO_PATH = "/wefeed-mobile-bff/subject-api/play-info"
-    const val PLAY_INFO_V2_PATH = "/wefeed-mobile-bff/subject-api/play-info/v2"
-    const val RESOURCE_PATH = "/wefeed-mobile-bff/subject-api/resource"
-    const val RESOURCE_V2_PATH = "/wefeed-mobile-bff/subject-api/resource/v2"
-    const val EXT_CAPTIONS_PATH = "/wefeed-mobile-bff/subject-api/get-ext-captions"
+    const val HOME_PATH = "/home"
+    const val SEARCH_PATH = "/subject/search"
+    const val SEARCH_SUGGEST_PATH = "/subject/search-suggest"
+    const val DETAIL_PATH = "/detail"
+    const val FILTER_PATH = "/subject/filter"
+    const val PLAYER_DOMAIN_PATH = "/media-player/get-domain"
+    const val PLAY_PATH = "/subject/play"
+    const val CAPTION_PATH = "/subject/caption"
 
-    val RETRY_STATUS_CODES: Set<Int> = setOf(403, 407, 429, 500, 502, 503, 504)
-    const val SIGNATURE_BODY_MAX_BYTES = 102_400
     const val DEFAULT_PER_PAGE = 20
 
     enum class TabId(val value: Int) {

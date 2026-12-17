@@ -4,9 +4,7 @@ import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.remote.MediaHttpClient
-import com.aperture.app.data.remote.model.RootCaptionFileMetadata
-import com.aperture.app.data.remote.model.RootDownloadableFilesDetailModel
-import com.aperture.app.data.remote.model.RootPlayInfoModel
+import com.aperture.app.data.remote.model.H5CaptionDataModel
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
@@ -28,6 +26,7 @@ interface PlaybackProvider {
     val name: String
     suspend fun resolveStreams(
         subjectId: String,
+        detailPath: String,
         season: Int,
         episode: Int,
         title: String,
@@ -38,64 +37,67 @@ class BuiltInMediaProvider(
     override val id: String,
     override val name: String,
     private val httpClient: MediaHttpClient,
-    private val customHosts: List<String>? = null,
 ) : PlaybackProvider {
 
     override suspend fun resolveStreams(
         subjectId: String,
+        detailPath: String,
         season: Int,
         episode: Int,
         title: String,
     ): ProviderResolutionResult = runCatching {
         val streams = mutableListOf<StreamSource>()
         val subtitles = mutableListOf<SubtitleTrack>()
-        var primaryResourceId: String? = null
 
-        // 1. Query play-info/v2 endpoint (with fallback to play-info)
-        val playInfo = runCatching {
-            httpClient.get(
-                path = MediaApiConfig.PLAY_INFO_V2_PATH,
-                params = mapOf(
-                    "subjectId" to subjectId,
-                    "se" to season.toString(),
-                    "ep" to episode.toString(),
-                ),
-                serializer = RootPlayInfoModel.serializer(),
-                useCache = false,
-                includePlayMode = true,
-                customHostPool = customHosts,
-            )
-        }.getOrNull() ?: runCatching {
-            httpClient.get(
-                path = MediaApiConfig.PLAY_INFO_PATH,
-                params = mapOf(
-                    "subjectId" to subjectId,
-                    "se" to season.toString(),
-                    "ep" to episode.toString(),
-                ),
-                serializer = RootPlayInfoModel.serializer(),
-                useCache = false,
-                includePlayMode = true,
-                customHostPool = customHosts,
-            )
+        val slug = detailPath.ifBlank { subjectId }
+        val se = if (season > 0) season else 0
+        val ep = if (episode > 0) episode else 0
+
+        var playResult = runCatching {
+            httpClient.resolvePlay(subjectId, slug, se, ep)
         }.getOrNull()
 
-        if (playInfo != null) {
-            val streamHeaders = if (playInfo.signCookie.isNotBlank()) {
-                mapOf("Cookie" to playInfo.signCookie)
-            } else {
-                emptyMap()
+        // Fallback to movie se=0, ep=0 if episode query returned no resource
+        if ((playResult == null || !playResult.data.hasResource) && (se != 0 || ep != 0)) {
+            val fallback = runCatching {
+                httpClient.resolvePlay(subjectId, slug, 0, 0)
+            }.getOrNull()
+            if (fallback != null && fallback.data.hasResource) {
+                playResult = fallback
             }
-            val allPlayStreams = playInfo.streams + playInfo.streamList + playInfo.hls + playInfo.dash
+        }
+
+        val data = playResult?.data
+        val referer = playResult?.referer.orEmpty()
+        val streamHeaders = buildMap {
+            put("User-Agent", MediaApiConfig.USER_AGENT)
+            if (referer.isNotBlank()) put("Referer", referer)
+        }
+
+        var firstStreamId: String? = null
+        var firstStreamFormat = "MP4"
+
+        if (data != null) {
+            val allPlayStreams = data.streams + data.hls + data.dash
             allPlayStreams.filter { it.url.isNotBlank() }.forEach { s ->
+                if (firstStreamId == null && s.id.isNotBlank()) {
+                    firstStreamId = s.id
+                    firstStreamFormat = s.format.ifBlank { "MP4" }
+                }
                 val resInt = s.resolutions.filter { it.isDigit() }.toIntOrNull() ?: 720
                 streams.add(
                     StreamSource(
-                        id = "${id}_pi_${s.id}_${resInt}",
+                        id = "${id}_${s.id}_${resInt}",
                         url = s.url,
                         qualityLabel = if (resInt > 0) "${resInt}p" else s.resolutions.ifBlank { "Auto" },
                         resolution = resInt,
-                        format = s.format.ifBlank { if (s.url.contains(".m3u8")) "HLS" else "MP4" },
+                        format = s.format.ifBlank {
+                            when {
+                                s.url.contains(".m3u8") -> "HLS"
+                                s.url.contains(".mpd") -> "DASH"
+                                else -> "MP4"
+                            }
+                        },
                         sizeBytes = s.size.toLongOrNull() ?: 0L,
                         codec = s.codecName,
                         providerId = id,
@@ -106,94 +108,22 @@ class BuiltInMediaProvider(
             }
         }
 
-        // 2. Query resource/v2 endpoint (with fallback to resource) for direct streams + subtitles
-        val resourceParams = buildMap {
-            put("subjectId", subjectId)
-            put("resolution", "0")
-            put("page", "1")
-            put("perPage", "20")
-            put("all", "0")
-            put("startPosition", "1")
-            put("endPosition", "1")
-            put("pagerMode", "2")
-            put("isVip", "true")
-            if (season > 0 || episode > 0) {
-                put("se", season.toString())
-                put("epFrom", episode.toString())
-                put("epTo", episode.toString())
-            }
-        }
-        val resourceDetail = runCatching {
-            httpClient.get(
-                path = MediaApiConfig.RESOURCE_V2_PATH,
-                params = resourceParams,
-                serializer = RootDownloadableFilesDetailModel.serializer(),
-                useCache = false,
-                customHostPool = customHosts,
-            )
-        }.getOrNull() ?: runCatching {
-            httpClient.get(
-                path = MediaApiConfig.RESOURCE_PATH,
-                params = mapOf(
-                    "subjectId" to subjectId,
-                    "resolution" to "0",
-                    "page" to "1",
-                    "perPage" to "20",
-                ),
-                serializer = RootDownloadableFilesDetailModel.serializer(),
-                useCache = false,
-                customHostPool = customHosts,
-            )
-        }.getOrNull()
-
-        if (resourceDetail != null) {
-            val matchingFiles = if (season > 0 && episode > 0) {
-                resourceDetail.list.filter { (it.se == season && it.ep == episode) || (it.se == 0 && it.ep == 0) }
-                    .ifEmpty { resourceDetail.list }
-            } else {
-                resourceDetail.list
-            }
-
-            matchingFiles.forEach { file ->
-                if (primaryResourceId == null && file.resourceId.isNotBlank()) {
-                    primaryResourceId = file.resourceId
-                }
-                val streamUrl = file.resourceLink.ifBlank { file.sourceUrl }
-                if (streamUrl.isNotBlank()) {
-                    val res = if (file.resolution > 0) file.resolution else 720
-                    streams.add(
-                        StreamSource(
-                            id = "${id}_res_${file.resourceId}_${res}",
-                            url = streamUrl,
-                            qualityLabel = "${res}p",
-                            resolution = res,
-                            format = if (streamUrl.contains(".m3u8")) "HLS" else "MP4",
-                            sizeBytes = file.size,
-                            codec = file.codecName,
-                            providerId = id,
-                            providerName = name,
-                        )
-                    )
-                }
-            }
-        }
-
-        // 3. Fetch external captions if we have a resourceId
-        if (!primaryResourceId.isNullOrBlank()) {
-            val captions = runCatching {
+        if (!firstStreamId.isNullOrBlank()) {
+            val captionsData = runCatching {
                 httpClient.get(
-                    path = MediaApiConfig.EXT_CAPTIONS_PATH,
+                    path = MediaApiConfig.CAPTION_PATH,
                     params = mapOf(
+                        "format" to firstStreamFormat,
+                        "id" to firstStreamId!!,
                         "subjectId" to subjectId,
-                        "resourceId" to primaryResourceId!!,
+                        "detailPath" to slug,
                     ),
-                    serializer = RootCaptionFileMetadata.serializer(),
+                    serializer = H5CaptionDataModel.serializer(),
                     useCache = true,
-                    customHostPool = customHosts,
                 )
             }.getOrNull()
 
-            captions?.extCaptions?.forEach { cap ->
+            captionsData?.captions?.forEach { cap ->
                 if (cap.url.isNotBlank()) {
                     subtitles.add(
                         SubtitleTrack(
@@ -261,6 +191,7 @@ class CustomJsonProvider(
 
     override suspend fun resolveStreams(
         subjectId: String,
+        detailPath: String,
         season: Int,
         episode: Int,
         title: String,
@@ -269,6 +200,7 @@ class CustomJsonProvider(
             val resolvedUrl = templateUrl
                 .replace("{id}", subjectId)
                 .replace("{subjectId}", subjectId)
+                .replace("{slug}", detailPath)
                 .replace("{season}", season.toString())
                 .replace("{episode}", episode.toString())
                 .replace("{title}", java.net.URLEncoder.encode(title, "UTF-8"))
@@ -373,6 +305,7 @@ class PlaybackProviderManager @Inject constructor(
 
     suspend fun resolveAll(
         subjectId: String,
+        detailPath: String,
         season: Int,
         episode: Int,
         title: String,
@@ -382,16 +315,10 @@ class PlaybackProviderManager @Inject constructor(
         enabled.map { entity ->
             async {
                 val provider: PlaybackProvider = when (entity.type) {
-                    "BUILTIN_PRIMARY" -> BuiltInMediaProvider(
+                    "BUILTIN_PRIMARY", "CUSTOM_HOST" -> BuiltInMediaProvider(
                         id = entity.id,
                         name = entity.name,
                         httpClient = httpClient,
-                    )
-                    "CUSTOM_HOST" -> BuiltInMediaProvider(
-                        id = entity.id,
-                        name = entity.name,
-                        httpClient = httpClient,
-                        customHosts = listOf(entity.baseUrl),
                     )
                     else -> CustomJsonProvider(
                         id = entity.id,
@@ -401,7 +328,7 @@ class PlaybackProviderManager @Inject constructor(
                         json = json,
                     )
                 }
-                provider.resolveStreams(subjectId, season, episode, title)
+                provider.resolveStreams(subjectId, detailPath, season, episode, title)
             }
         }.awaitAll()
     }

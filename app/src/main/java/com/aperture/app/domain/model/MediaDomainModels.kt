@@ -18,6 +18,7 @@ enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabId
 
 data class MediaItem(
     val id: String,
+    val detailPath: String = "",
     val title: String,
     val posterUrl: String,
     val backdropUrl: String = "",

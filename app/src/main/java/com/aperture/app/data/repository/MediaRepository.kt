@@ -2,11 +2,10 @@ package com.aperture.app.data.repository
 
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.remote.MediaHttpClient
-import com.aperture.app.data.remote.model.HomepageSubjectModel
-import com.aperture.app.data.remote.model.ResultsSubjectModel
-import com.aperture.app.data.remote.model.RootHomepageModel
-import com.aperture.app.data.remote.model.RootSearchResultsModel
-import com.aperture.app.data.remote.model.SeasonsModel
+import com.aperture.app.data.remote.model.H5DetailDataModel
+import com.aperture.app.data.remote.model.H5HomeDataModel
+import com.aperture.app.data.remote.model.H5SearchDataModel
+import com.aperture.app.data.remote.model.H5SubjectModel
 import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.HomeFeed
@@ -33,73 +32,123 @@ class MediaRepository @Inject constructor(
     }
 
     suspend fun getHomeFeed(tabId: MediaApiConfig.TabId, page: Int = 1): Result<HomeFeed> = runCatching {
-        val model = httpClient.get(
-            path = MediaApiConfig.MAIN_PAGE_PATH,
-            params = mapOf(
-                "page" to page.toString(),
-                "tabId" to tabId.value.toString(),
-                "version" to "",
-            ),
-            serializer = RootHomepageModel.serializer(),
+        if (tabId == MediaApiConfig.TabId.ALL) {
+            return@runCatching fetchHomeOperatingFeed()
+        }
+
+        // Try /subject/filter for specific category tabs (Movies, TV Shows, Anime)
+        val filterBody = buildJsonObject {
+            put("tabId", tabId.value)
+            put("filter", buildJsonObject {
+                put("sort", "RECOMMEND")
+                put("genre", "ALL")
+                put("country", "ALL")
+                put("year", "ALL")
+                put("language", "ALL")
+            })
+            put("page", page)
+            put("perPage", 24)
+        }.toString()
+
+        val filterData = runCatching {
+            httpClient.post(
+                path = MediaApiConfig.FILTER_PATH,
+                bodyJson = filterBody,
+                serializer = H5SearchDataModel.serializer(),
+            )
+        }.getOrNull()
+
+        val filterItems = filterData?.let { d ->
+            (d.items.ifEmpty { d.subjects.ifEmpty { d.list } }).map { it.toMediaItem() }
+        }.orEmpty()
+
+        if (filterItems.isNotEmpty()) {
+            val sectionTitle = when (tabId) {
+                MediaApiConfig.TabId.MOVIE -> "Recommended Movies"
+                MediaApiConfig.TabId.TV_SERIES -> "Recommended TV Shows"
+                MediaApiConfig.TabId.ANIME -> "Recommended Anime"
+                else -> "Featured"
+            }
+            return@runCatching HomeFeed(
+                featuredBanners = filterItems.take(5),
+                sections = listOf(
+                    HomeSection(title = sectionTitle, items = filterItems),
+                ),
+            )
+        }
+
+        // Fallback: filter sections from /home operatingList by category keywords
+        val homeFeed = fetchHomeOperatingFeed()
+        val keywords = when (tabId) {
+            MediaApiConfig.TabId.MOVIE -> listOf("movie", "cinema", "nollywood", "bollywood", "hollywood", "south indian")
+            MediaApiConfig.TabId.TV_SERIES -> listOf("series", "tv", "show", "drama")
+            MediaApiConfig.TabId.ANIME -> listOf("anime", "animation")
+            else -> emptyList()
+        }
+        val filteredSections = homeFeed.sections.filter { sec ->
+            keywords.any { kw -> sec.title.contains(kw, ignoreCase = true) }
+        }.ifEmpty { homeFeed.sections }
+
+        HomeFeed(
+            featuredBanners = filteredSections.firstOrNull()?.items?.take(5) ?: homeFeed.featuredBanners,
+            sections = filteredSections,
+        )
+    }
+
+    private suspend fun fetchHomeOperatingFeed(): HomeFeed {
+        val homeData = httpClient.get(
+            path = MediaApiConfig.HOME_PATH,
+            serializer = H5HomeDataModel.serializer(),
             useCache = true,
         )
 
         val featured = mutableListOf<MediaItem>()
         val sections = mutableListOf<HomeSection>()
 
-        for (section in model.items) {
-            section.banner?.banners?.forEach { b ->
-                val subj = b.subject
-                val item = MediaItem(
-                    id = subj?.subjectId?.ifBlank { b.subjectId } ?: b.subjectId,
-                    title = subj?.title?.ifBlank { b.content } ?: b.content,
-                    posterUrl = subj?.cover?.url?.ifBlank { b.image?.url.orEmpty() } ?: b.image?.url.orEmpty(),
-                    backdropUrl = b.image?.url?.ifBlank { subj?.cover?.url.orEmpty() } ?: subj?.cover?.url.orEmpty(),
-                    releaseYear = extractYear(subj?.releaseDate.orEmpty()),
-                    releaseDate = subj?.releaseDate.orEmpty(),
-                    genres = parseGenres(subj?.genre),
-                    category = MediaCategory.fromSubjectType(subj?.subjectType ?: 0),
-                    durationSeconds = subj?.duration ?: 0,
-                    hasResource = b.hasResource,
-                )
-                if (item.id.isNotBlank() && item.title.isNotBlank()) {
-                    featured.add(item)
+        for (op in homeData.operatingList) {
+            when (op.type) {
+                "BANNER" -> {
+                    op.banner?.items.orEmpty().forEach { b ->
+                        val subj = b.subject
+                        val id = subj?.subjectId?.ifBlank { b.subjectId } ?: b.subjectId
+                        val slug = subj?.detailPath?.ifBlank { b.detailPath } ?: b.detailPath
+                        val title = subj?.title?.ifBlank { b.title } ?: b.title
+                        if (id.isNotBlank() && title.isNotBlank()) {
+                            featured.add(
+                                MediaItem(
+                                    id = id,
+                                    detailPath = slug,
+                                    title = title,
+                                    posterUrl = subj?.cover?.url?.ifBlank { b.image?.url.orEmpty() } ?: b.image?.url.orEmpty(),
+                                    backdropUrl = b.image?.url?.ifBlank { subj?.cover?.url.orEmpty() } ?: subj?.cover?.url.orEmpty(),
+                                    releaseYear = extractYear(subj?.releaseDate.orEmpty()),
+                                    releaseDate = subj?.releaseDate.orEmpty(),
+                                    genres = parseGenres(subj?.genre),
+                                    category = MediaCategory.fromSubjectType(subj?.subjectType ?: 0),
+                                    durationSeconds = subj?.durationSeconds ?: (subj?.duration ?: 0),
+                                    hasResource = subj?.hasResource ?: true,
+                                )
+                            )
+                        }
+                    }
                 }
-            }
-
-            val subjectItems = section.subjects.map { it.toMediaItem() }.filter { it.id.isNotBlank() }
-            val customItems = section.customData?.items.orEmpty().mapNotNull { c ->
-                val subj = c.subject ?: return@mapNotNull null
-                MediaItem(
-                    id = subj.subjectId.ifBlank { c.subjectId },
-                    title = subj.title.ifBlank { c.content },
-                    posterUrl = subj.cover?.url?.ifBlank { c.image?.url.orEmpty() } ?: c.image?.url.orEmpty(),
-                    backdropUrl = c.image?.url.orEmpty(),
-                    releaseYear = extractYear(subj.releaseDate),
-                    releaseDate = subj.releaseDate,
-                    genres = parseGenres(subj.genre),
-                    category = MediaCategory.fromSubjectType(subj.subjectType),
-                    durationSeconds = subj.duration ?: 0,
-                    hasResource = c.hasResource,
-                )
-            }
-
-            val combined = (subjectItems + customItems).distinctBy { it.id }
-            if (combined.isNotEmpty()) {
-                sections.add(
-                    HomeSection(
-                        title = section.title.ifBlank { "Featured" },
-                        items = combined,
-                        styleTemplate = section.styleTemplate,
-                    )
-                )
+                "SUBJECTS_MOVIE", "SUBJECTS_TV", "SUBJECTS_ANIMATION" -> {
+                    val items = op.subjects.map { it.toMediaItem() }.filter { it.id.isNotBlank() }
+                    if (items.isNotEmpty()) {
+                        sections.add(
+                            HomeSection(
+                                title = op.title.ifBlank { "Featured" },
+                                items = items,
+                            )
+                        )
+                    }
+                }
             }
         }
 
-        HomeFeed(
+        return HomeFeed(
             featuredBanners = featured.distinctBy { it.id },
             sections = sections,
-            trendingTitle = model.trendingTitle,
         )
     }
 
@@ -113,51 +162,49 @@ class MediaRepository @Inject constructor(
             put("keyword", query.trim())
             put("page", page)
             put("perPage", perPage)
-            put("subjectType", subjectType.value)
+            if (subjectType != MediaApiConfig.SubjectType.ALL) {
+                put("subjectType", subjectType.value)
+            }
         }.toString()
 
         val resp = httpClient.post(
             path = MediaApiConfig.SEARCH_PATH,
             bodyJson = body,
-            serializer = RootSearchResultsModel.serializer(),
+            serializer = H5SearchDataModel.serializer(),
         )
 
-        val mapped = resp.items
+        val raw = resp.items.ifEmpty { resp.list.ifEmpty { resp.subjects } }
+        val mapped = raw
             .filter { subjectType == MediaApiConfig.SubjectType.ALL || it.subjectType == subjectType.value }
             .map { it.toMediaItem() }
 
         SearchPage(
             items = mapped,
-            page = resp.pager.page,
+            page = resp.pager.page.takeIf { it > 0 } ?: page,
             hasMore = resp.pager.hasMore,
-            totalCount = resp.pager.totalCount,
+            totalCount = resp.pager.totalCount.takeIf { it > 0 } ?: resp.total,
         )
     }
 
-    suspend fun getDetails(subjectId: String): Result<MediaDetail> = runCatching {
-        val subj = httpClient.get(
-            path = MediaApiConfig.SUBJECT_GET_PATH,
-            params = mapOf("subjectId" to subjectId),
-            serializer = ResultsSubjectModel.serializer(),
+    suspend fun getDetails(subjectId: String, detailPath: String = ""): Result<MediaDetail> = runCatching {
+        val resolvedSlug = detailPath.ifBlank { subjectId }
+        val detail = httpClient.get(
+            path = MediaApiConfig.DETAIL_PATH,
+            params = mapOf("detailPath" to resolvedSlug),
+            serializer = H5DetailDataModel.serializer(),
             useCache = true,
         )
 
-        val seasonsModel = runCatching {
-            httpClient.get(
-                path = MediaApiConfig.SEASON_INFO_PATH,
-                params = mapOf("subjectId" to subjectId),
-                serializer = SeasonsModel.serializer(),
-                useCache = true,
-            )
-        }.getOrNull()
-
-        val seasons = seasonsModel?.seasons?.map { s ->
-            SeasonInfo(
-                seasonNumber = s.se,
-                totalEpisodes = s.maxEp,
-                resolutions = s.resolutions.map { it.resolution }.filter { it > 0 }.distinct().sortedDescending(),
-            )
-        } ?: emptyList()
+        val subj = detail.subject ?: H5SubjectModel(subjectId = subjectId, detailPath = resolvedSlug)
+        val seasons = detail.resource?.seasons
+            ?.filter { it.se > 0 || it.maxEp > 0 }
+            ?.map { s ->
+                SeasonInfo(
+                    seasonNumber = s.se.coerceAtLeast(1),
+                    totalEpisodes = s.maxEp.coerceAtLeast(1),
+                    resolutions = s.resolutions.map { it.resolution }.filter { it > 0 }.distinct().sortedDescending(),
+                )
+            } ?: emptyList()
 
         MediaDetail(
             item = subj.toMediaItem(),
@@ -165,7 +212,7 @@ class MediaRepository @Inject constructor(
             contentRating = subj.contentRating,
             totalSeasons = seasons.size.coerceAtLeast(subj.seasonNumbers),
             seasons = seasons,
-            cast = subj.staffList.map {
+            cast = detail.stars.map {
                 CastMember(
                     id = it.staffId,
                     name = it.name,
@@ -191,25 +238,9 @@ class MediaRepository @Inject constructor(
 
     fun getApiCacheBytes(): Long = httpClient.getCacheSizeBytes()
 
-    private fun HomepageSubjectModel.toMediaItem(): MediaItem = MediaItem(
+    private fun H5SubjectModel.toMediaItem(): MediaItem = MediaItem(
         id = subjectId,
-        title = title,
-        posterUrl = cover?.url.orEmpty(),
-        backdropUrl = cover?.url.orEmpty(),
-        releaseYear = extractYear(releaseDate),
-        releaseDate = releaseDate,
-        rating = imdbRatingValue.ifBlank { imdbRate },
-        genres = parseGenres(genre),
-        category = MediaCategory.fromSubjectType(subjectType),
-        description = description,
-        durationSeconds = seconds.takeIf { it > 0 } ?: (duration ?: 0),
-        country = countryName,
-        cornerBadge = corner,
-        hasResource = hasResource,
-    )
-
-    private fun ResultsSubjectModel.toMediaItem(): MediaItem = MediaItem(
-        id = subjectId,
+        detailPath = detailPath,
         title = title,
         posterUrl = cover?.url.orEmpty(),
         backdropUrl = stills?.url?.ifBlank { cover?.url.orEmpty() } ?: cover?.url.orEmpty(),
@@ -219,7 +250,7 @@ class MediaRepository @Inject constructor(
         genres = parseGenres(genre),
         category = MediaCategory.fromSubjectType(subjectType),
         description = description,
-        durationSeconds = durationSeconds,
+        durationSeconds = durationSeconds.takeIf { it > 0 } ?: duration,
         country = countryName,
         cornerBadge = corner,
         hasResource = hasResource,

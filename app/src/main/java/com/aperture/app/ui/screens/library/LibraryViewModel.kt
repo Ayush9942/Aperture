@@ -46,6 +46,7 @@ class LibraryViewModel @Inject constructor(
 
     private fun LibraryItemEntity.toMediaItem(): MediaItem = MediaItem(
         id = subjectId,
+        detailPath = detailPath,
         title = title,
         posterUrl = posterUrl,
         backdropUrl = backdropUrl,

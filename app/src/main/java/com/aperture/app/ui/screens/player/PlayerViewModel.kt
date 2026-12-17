@@ -54,6 +54,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.saveWatchProgress(
                 subjectId = payload.subjectId,
+                detailPath = payload.detailPath,
                 title = payload.title,
                 posterUrl = payload.posterUrl,
                 backdropUrl = payload.backdropUrl,

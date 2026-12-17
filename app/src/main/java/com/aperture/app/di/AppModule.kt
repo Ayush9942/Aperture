@@ -51,7 +51,7 @@ object AppModule {
             context,
             ApertureDatabase::class.java,
             "aperture.db",
-        ).build()
+        ).fallbackToDestructiveMigration(true).build()
 
     @Provides
     fun provideLibraryDao(db: ApertureDatabase): LibraryDao = db.libraryDao()

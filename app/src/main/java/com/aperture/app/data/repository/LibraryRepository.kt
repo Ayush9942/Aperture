@@ -36,6 +36,7 @@ class LibraryRepository @Inject constructor(
             libraryDao.upsert(
                 LibraryItemEntity(
                     subjectId = item.id,
+                    detailPath = item.detailPath,
                     title = item.title,
                     posterUrl = item.posterUrl,
                     backdropUrl = item.backdropUrl,
@@ -59,6 +60,7 @@ class LibraryRepository @Inject constructor(
             libraryDao.upsert(
                 LibraryItemEntity(
                     subjectId = item.id,
+                    detailPath = item.detailPath,
                     title = item.title,
                     posterUrl = item.posterUrl,
                     backdropUrl = item.backdropUrl,
@@ -78,6 +80,7 @@ class LibraryRepository @Inject constructor(
 
     suspend fun saveWatchProgress(
         subjectId: String,
+        detailPath: String,
         title: String,
         posterUrl: String,
         backdropUrl: String,
@@ -93,6 +96,7 @@ class LibraryRepository @Inject constructor(
             WatchProgressEntity(
                 key = key,
                 subjectId = subjectId,
+                detailPath = detailPath,
                 title = title,
                 posterUrl = posterUrl,
                 backdropUrl = backdropUrl,

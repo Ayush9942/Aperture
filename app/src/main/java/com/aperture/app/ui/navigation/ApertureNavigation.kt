@@ -109,51 +109,57 @@ fun ApertureNavHost(
                 HomeScreen(
                     tabId = MediaApiConfig.TabId.ALL,
                     sectionTitle = "Home",
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
-                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
+                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}?slug=${android.net.Uri.encode(entry.detailPath)}") },
                 )
             }
             composable(TopDestination.MOVIES.route) {
                 HomeScreen(
                     tabId = MediaApiConfig.TabId.MOVIE,
                     sectionTitle = "Movies",
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
-                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
+                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}?slug=${android.net.Uri.encode(entry.detailPath)}") },
                 )
             }
             composable(TopDestination.TV.route) {
                 HomeScreen(
                     tabId = MediaApiConfig.TabId.TV_SERIES,
                     sectionTitle = "TV Shows",
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
-                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
+                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}?slug=${android.net.Uri.encode(entry.detailPath)}") },
                 )
             }
             composable(TopDestination.ANIME.route) {
                 HomeScreen(
                     tabId = MediaApiConfig.TabId.ANIME,
                     sectionTitle = "Anime",
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
-                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
+                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}?slug=${android.net.Uri.encode(entry.detailPath)}") },
                 )
             }
             composable(TopDestination.SEARCH.route) {
                 SearchScreen(
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
                 )
             }
             composable(TopDestination.LIBRARY.route) {
                 LibraryScreen(
-                    onMediaClick = { item -> navController.navigate("details/${item.id}") },
-                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}") },
+                    onMediaClick = { item -> navController.navigate("details/${item.id}?slug=${android.net.Uri.encode(item.detailPath)}") },
+                    onResumeClick = { entry -> navController.navigate("details/${entry.subjectId}?slug=${android.net.Uri.encode(entry.detailPath)}") },
                 )
             }
             composable(TopDestination.SETTINGS.route) {
                 SettingsScreen()
             }
             composable(
-                route = "details/{subjectId}",
-                arguments = listOf(navArgument("subjectId") { type = NavType.StringType }),
+                route = "details/{subjectId}?slug={slug}",
+                arguments = listOf(
+                    navArgument("subjectId") { type = NavType.StringType },
+                    navArgument("slug") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
             ) {
                 DetailsScreen(
                     onBack = { navController.popBackStack() },
