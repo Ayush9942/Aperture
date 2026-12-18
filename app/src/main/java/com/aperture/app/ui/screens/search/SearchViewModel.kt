@@ -138,6 +138,30 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    fun searchWithQuery(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        searchJob?.cancel()
+        suggestJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            query = q,
+            selectedCategory = MediaApiConfig.SubjectType.ALL,
+            selectedGenre = null,
+            rawResults = emptyList(),
+            displayedResults = emptyList(),
+            typeaheadSuggestions = emptyList(),
+            isLoading = true,
+            isLoadingMore = false,
+            hasMore = false,
+            currentPage = 1,
+            error = null,
+            hasSearched = true,
+        )
+        searchJob = viewModelScope.launch {
+            executeSearch(page = 1, append = false)
+        }
+    }
+
     fun selectCategory(category: MediaApiConfig.SubjectType) {
         _uiState.value = _uiState.value.copy(selectedCategory = category)
         if (_uiState.value.query.isNotBlank()) {

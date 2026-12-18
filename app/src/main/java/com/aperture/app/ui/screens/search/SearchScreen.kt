@@ -71,12 +71,23 @@ import com.aperture.app.ui.theme.ApertureColors
 @Composable
 fun SearchScreen(
     onMediaClick: (MediaItem) -> Unit,
+    externalQuery: String? = null,
+    onExternalQueryConsumed: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(externalQuery) {
+        val q = externalQuery?.trim()
+        if (!q.isNullOrEmpty()) {
+            keyboard?.hide()
+            viewModel.searchWithQuery(q)
+            onExternalQueryConsumed()
+        }
+    }
 
     val categories = listOf(
         MediaApiConfig.SubjectType.ALL,

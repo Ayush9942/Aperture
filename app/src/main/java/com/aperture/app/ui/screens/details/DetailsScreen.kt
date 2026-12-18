@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ import com.aperture.app.ui.theme.ApertureColors
 fun DetailsScreen(
     onBack: () -> Unit,
     onLaunchPlayer: (PlaybackLaunchPayload) -> Unit,
+    onFallbackToSearch: (String) -> Unit = {},
     viewModel: DetailsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -96,6 +98,12 @@ fun DetailsScreen(
     val episodeProgressList by viewModel.episodeProgressList.collectAsStateWithLifecycle()
 
     var synopsisExpanded by remember { mutableStateOf(false) }
+    var hasRedirectedToSearch by rememberSaveable(viewModel.subjectId, viewModel.detailPath) {
+        mutableStateOf(false)
+    }
+    val fallbackQuery = remember(viewModel.fallbackTitle, viewModel.detailPath) {
+        deriveSearchQuery(viewModel.fallbackTitle, viewModel.detailPath)
+    }
 
     Box(
         modifier = Modifier
@@ -147,10 +155,87 @@ fun DetailsScreen(
                 }
             }
             state.error != null && state.detail == null -> {
-                ErrorStateView(
-                    message = state.error ?: "Failed to load details",
-                    onRetry = viewModel::loadDetails,
-                )
+                val errorText = state.error.orEmpty()
+                val blockedBySafety = errorText.contains("content safety", ignoreCase = true) ||
+                    errorText.contains("NSFW", ignoreCase = true)
+                val shouldRedirect = !blockedBySafety && fallbackQuery.isNotBlank()
+
+                if (shouldRedirect) {
+                    LaunchedEffect(state.error, fallbackQuery) {
+                        if (!hasRedirectedToSearch) {
+                            hasRedirectedToSearch = true
+                            onFallbackToSearch(fallbackQuery)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("details_redirecting_to_search"),
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(12.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
+                                .testTag("details_error_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = ApertureColors.TextPrimary,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                            Text(
+                                text = "Metadata not found — opening Search for \"$fallbackQuery\"…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ApertureColors.TextSecondary,
+                            )
+                            OutlinedButton(
+                                onClick = { onFallbackToSearch(fallbackQuery) },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                                modifier = Modifier.testTag("details_open_search_button"),
+                            ) {
+                                Text("Search \"$fallbackQuery\"", color = ApertureColors.TextPrimary)
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        ErrorStateView(
+                            message = state.error ?: "Failed to load details",
+                            onRetry = viewModel::loadDetails,
+                        )
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(12.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
+                                .testTag("details_error_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = ApertureColors.TextPrimary,
+                            )
+                        }
+                    }
+                }
             }
             state.detail != null -> {
                 val detail = state.detail!!
@@ -870,3 +955,31 @@ private fun formatRuntime(seconds: Int): String? {
     val remMins = mins % 60
     return if (hrs > 0) "${hrs}h ${remMins}m" else "${mins}m"
 }
+
+private fun deriveSearchQuery(title: String, detailPath: String): String {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isNotEmpty() && !cleanTitle.equals("unknown", ignoreCase = true)) {
+        return cleanTitle
+    }
+    val slug = detailPath
+        .substringBefore('?')
+        .substringBefore('#')
+        .trim('/')
+        .substringAfterLast('/')
+        .trim()
+    if (slug.isEmpty() || slug.equals("unknown", ignoreCase = true)) return ""
+
+    val tokens = slug
+        .replace('-', ' ')
+        .replace('_', ' ')
+        .trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+    val withoutTrailingId = if (tokens.size >= 2 && tokens.last().length >= 5 && tokens.last().all { it.isDigit() }) {
+        tokens.dropLast(1)
+    } else {
+        tokens
+    }
+    return withoutTrailingId.joinToString(" ").trim()
+}
+

@@ -26,7 +26,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +76,7 @@ fun ApertureNavHost(
     val showBottomBar = TopDestination.entries.any { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
     }
+    var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
 
     fun navigateToTopDestination(dest: TopDestination) {
         navController.navigate(dest.route) {
@@ -122,6 +125,8 @@ fun ApertureNavHost(
             composable(TopDestination.SEARCH.route) {
                 SearchScreen(
                     onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
+                    externalQuery = pendingSearchQuery,
+                    onExternalQueryConsumed = { pendingSearchQuery = null },
                 )
             }
             composable(TopDestination.LIBRARY.route) {
@@ -152,6 +157,13 @@ fun ApertureNavHost(
                     onLaunchPlayer = { payload ->
                         playbackSessionHolder.currentPayload = payload
                         navController.navigate("player")
+                    },
+                    onFallbackToSearch = { query ->
+                        pendingSearchQuery = query
+                        if (navController.currentDestination?.route?.startsWith("details/") == true) {
+                            navController.popBackStack()
+                        }
+                        navigateToTopDestination(TopDestination.SEARCH)
                     },
                 )
             }

@@ -842,7 +842,7 @@ class MediaRepository @Inject constructor(
             useCache = true,
         )
 
-        val subj = detail.subject ?: H5SubjectModel(subjectId = subjectId, detailPath = resolvedSlug)
+        val subj = detail.subject
         val seasons = detail.resource?.seasons
             ?.filter { it.se > 0 || it.maxEp > 0 }
             ?.map { s ->
@@ -852,6 +852,10 @@ class MediaRepository @Inject constructor(
                     resolutions = s.resolutions.map { it.resolution }.filter { it > 0 }.distinct().sortedDescending(),
                 )
             } ?: emptyList()
+
+        if (subj == null || (subj.title.isBlank() && subj.description.isBlank() && seasons.isEmpty() && detail.stars.isEmpty())) {
+            throw NoSuchElementException("Metadata not found for this title.")
+        }
 
         val result = MediaDetail(
             item = subj.toMediaItem(),
