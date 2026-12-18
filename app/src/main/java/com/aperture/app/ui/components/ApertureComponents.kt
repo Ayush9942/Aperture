@@ -46,12 +46,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.MediaItem
@@ -111,7 +114,9 @@ fun AperturePosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     width: Dp = 128.dp,
+    showPoster: Boolean = true,
 ) {
+    val context = LocalContext.current
     Column(
         modifier = modifier
             .width(width)
@@ -126,12 +131,35 @@ fun AperturePosterCard(
                 .background(ApertureColors.Charcoal)
                 .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
         ) {
-            AsyncImage(
-                model = item.posterUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // Title-first card surface visible immediately before poster image finishes decoding
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = ApertureColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (showPoster && item.posterUrl.isNotBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(item.posterUrl)
+                        .crossfade(220)
+                        .build(),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             if (item.rating.isNotBlank() && item.rating != "0" && item.rating != "0.0") {
                 Surface(
@@ -315,6 +343,7 @@ fun MediaHorizontalRow(
     items: List<MediaItem>,
     onItemClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    showPosters: Boolean = true,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -331,6 +360,7 @@ fun MediaHorizontalRow(
                 AperturePosterCard(
                     item = item,
                     onClick = { onItemClick(item) },
+                    showPoster = showPosters,
                 )
             }
         }

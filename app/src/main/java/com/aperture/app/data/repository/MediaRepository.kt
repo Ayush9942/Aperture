@@ -16,6 +16,7 @@ import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.HomeFeed
 import com.aperture.app.domain.model.HomeSection
+import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.MediaItem
@@ -173,7 +174,7 @@ class MediaRepository @Inject constructor(
                     Quad(movDef.await(), tvDef.await(), aniDef.await(), docDef.await())
                 }
 
-                val fullSections = buildList {
+                val primarySections = buildList {
                     if (trending.isNotEmpty()) add(HomeSection("Trending Right Now", trending))
                     if (newest.isNotEmpty()) add(HomeSection("New Releases", newest))
                     home?.sections.orEmpty().forEach { add(it) }
@@ -181,7 +182,12 @@ class MediaRepository @Inject constructor(
                     if (tvShows.isNotEmpty()) add(HomeSection("Popular TV Shows", tvShows))
                     if (animeSeries.isNotEmpty()) add(HomeSection("Popular Anime Series", animeSeries))
                     if (docs.isNotEmpty()) add(HomeSection("Documentaries", docs))
-                }.distinctBy { it.title }
+                }
+                val fallbackSections = LocalGenreCatalog.buildFallbackSectionsForTab(
+                    tabId = tabId,
+                    pool = primarySections.flatMap { it.items },
+                )
+                val fullSections = (primarySections + fallbackSections).distinctBy { it.title }
 
                 val fullBanners = stage1Feed.featuredBanners.ifEmpty {
                     (movies + tvShows + animeSeries).filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.distinctBy { it.id }.take(7)
@@ -239,19 +245,25 @@ class MediaRepository @Inject constructor(
                     Quintuple(actDef.await(), sciDef.await(), thrDef.await(), comDef.await(), aniDef.await())
                 }
 
+                val moviePrimary = buildList {
+                    if (popular.isNotEmpty()) add(HomeSection("Popular Movies", popular))
+                    if (newest.isNotEmpty()) add(HomeSection("New Movie Releases", newest))
+                    if (topRated.isNotEmpty()) add(HomeSection("Top Rated Movies", topRated))
+                    if (action.isNotEmpty()) add(HomeSection("Action & Adventure", action))
+                    if (sciFi.isNotEmpty()) add(HomeSection("Sci-Fi & Fantasy", sciFi))
+                    if (thriller.isNotEmpty()) add(HomeSection("Thriller & Mystery", thriller))
+                    if (comedy.isNotEmpty()) add(HomeSection("Comedy", comedy))
+                    if (animated.isNotEmpty()) add(HomeSection("Anime & Animated Films", animated))
+                }
+                val movieFallbacks = LocalGenreCatalog.buildFallbackSectionsForTab(
+                    tabId = tabId,
+                    pool = moviePrimary.flatMap { it.items },
+                )
+
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
-                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (action + sciFi).take(7) },
-                        sections = buildList {
-                            if (popular.isNotEmpty()) add(HomeSection("Popular Movies", popular))
-                            if (newest.isNotEmpty()) add(HomeSection("New Movie Releases", newest))
-                            if (topRated.isNotEmpty()) add(HomeSection("Top Rated Movies", topRated))
-                            if (action.isNotEmpty()) add(HomeSection("Action & Adventure", action))
-                            if (sciFi.isNotEmpty()) add(HomeSection("Sci-Fi & Fantasy", sciFi))
-                            if (thriller.isNotEmpty()) add(HomeSection("Thriller & Mystery", thriller))
-                            if (comedy.isNotEmpty()) add(HomeSection("Comedy", comedy))
-                            if (animated.isNotEmpty()) add(HomeSection("Anime & Animated Films", animated))
-                        }.distinctBy { it.title },
+                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (action + sciFi + popular).take(7) },
+                        sections = (moviePrimary + movieFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
                 )
@@ -314,19 +326,25 @@ class MediaRepository @Inject constructor(
                     Quintuple(criDef.await(), sciDef.await(), kdrDef.await(), cdrDef.await(), shtDef.await())
                 }
 
+                val tvPrimary = buildList {
+                    if (popular.isNotEmpty()) add(HomeSection("Popular TV Shows", popular))
+                    if (newest.isNotEmpty()) add(HomeSection("New Episodes & Series", newest))
+                    if (topRated.isNotEmpty()) add(HomeSection("Top Rated Series", topRated))
+                    if (kDrama.isNotEmpty()) add(HomeSection("K-Drama", kDrama))
+                    if (cDrama.isNotEmpty()) add(HomeSection("C-Drama", cDrama))
+                    if (crime.isNotEmpty()) add(HomeSection("Crime & Mystery", crime))
+                    if (sciFi.isNotEmpty()) add(HomeSection("Sci-Fi & Fantasy Series", sciFi))
+                    if (shortTv.isNotEmpty()) add(HomeSection("Short TV Dramas", shortTv))
+                }
+                val tvFallbacks = LocalGenreCatalog.buildFallbackSectionsForTab(
+                    tabId = tabId,
+                    pool = tvPrimary.flatMap { it.items },
+                )
+
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
-                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (crime + sciFi).take(7) },
-                        sections = buildList {
-                            if (popular.isNotEmpty()) add(HomeSection("Popular TV Shows", popular))
-                            if (newest.isNotEmpty()) add(HomeSection("New Episodes & Series", newest))
-                            if (topRated.isNotEmpty()) add(HomeSection("Top Rated Series", topRated))
-                            if (kDrama.isNotEmpty()) add(HomeSection("K-Drama", kDrama))
-                            if (cDrama.isNotEmpty()) add(HomeSection("C-Drama", cDrama))
-                            if (crime.isNotEmpty()) add(HomeSection("Crime & Mystery", crime))
-                            if (sciFi.isNotEmpty()) add(HomeSection("Sci-Fi & Fantasy Series", sciFi))
-                            if (shortTv.isNotEmpty()) add(HomeSection("Short TV Dramas", shortTv))
-                        }.distinctBy { it.title },
+                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (crime + sciFi + popular).take(7) },
+                        sections = (tvPrimary + tvFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
                 )
@@ -382,18 +400,24 @@ class MediaRepository @Inject constructor(
                     .flatMap { it.items }
                     .distinctBy { it.id }
 
+                val animePrimary = buildList {
+                    if (animeSeries.isNotEmpty()) add(HomeSection("Popular Anime Series", animeSeries))
+                    if (trendingAnime.isNotEmpty()) add(HomeSection("Trending Anime", trendingAnime))
+                    if (newestAnime.isNotEmpty()) add(HomeSection("New Anime Releases", newestAnime))
+                    if (animeMovies.isNotEmpty()) add(HomeSection("Anime Movies", animeMovies))
+                    if (featuredTopAnime.isNotEmpty()) add(HomeSection("Featured Top Anime", featuredTopAnime))
+                    if (topRatedAnime.isNotEmpty()) add(HomeSection("Top Rated Anime", topRatedAnime))
+                    if (actionAnime.isNotEmpty()) add(HomeSection("Action Anime", actionAnime))
+                }
+                val animeFallbacks = LocalGenreCatalog.buildFallbackSectionsForTab(
+                    tabId = tabId,
+                    pool = animePrimary.flatMap { it.items },
+                )
+
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
                         featuredBanners = stage1Feed.featuredBanners.ifEmpty { (animeMovies + topRatedAnime).take(7) },
-                        sections = buildList {
-                            if (animeSeries.isNotEmpty()) add(HomeSection("Popular Anime Series", animeSeries))
-                            if (trendingAnime.isNotEmpty()) add(HomeSection("Trending Anime", trendingAnime))
-                            if (newestAnime.isNotEmpty()) add(HomeSection("New Anime Releases", newestAnime))
-                            if (animeMovies.isNotEmpty()) add(HomeSection("Anime Movies", animeMovies))
-                            if (featuredTopAnime.isNotEmpty()) add(HomeSection("Featured Top Anime", featuredTopAnime))
-                            if (topRatedAnime.isNotEmpty()) add(HomeSection("Top Rated Anime", topRatedAnime))
-                            if (actionAnime.isNotEmpty()) add(HomeSection("Action Anime", actionAnime))
-                        }.distinctBy { it.title },
+                        sections = (animePrimary + animeFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
                 )
@@ -438,16 +462,30 @@ class MediaRepository @Inject constructor(
                     if (direct.isNotEmpty()) direct else fetchAnimeSeriesList(1, 24, allowNsfw)
                 }
             }
-            MediaApiConfig.TabId.MOVIE -> {
-                fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", genre = filterLabel, allowNsfw = allowNsfw)
+            MediaApiConfig.TabId.MOVIE -> when (lower) {
+                "bollywood" -> fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", country = "India", allowNsfw = allowNsfw)
+                "south indian" -> searchInternal("South Indian", MediaApiConfig.SubjectType.MOVIES, 1, 24, allowNsfw).getOrNull()?.items.orEmpty()
+                "hollywood" -> fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", country = "United States", allowNsfw = allowNsfw)
+                else -> fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", genre = filterLabel, allowNsfw = allowNsfw)
             }
             MediaApiConfig.TabId.TV_SERIES -> when (lower) {
                 "k-drama" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "Korea", allowNsfw = allowNsfw)
                 "c-drama" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "China", allowNsfw = allowNsfw)
+                "indian drama" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "India", allowNsfw = allowNsfw)
+                "original western tv" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "United States", allowNsfw = allowNsfw)
+                "short tv" -> nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.SHORT_TV)
+                    .ifEmpty { searchInternal("drama", MediaApiConfig.SubjectType.SHORT_TV, 1, 24, allowNsfw).getOrNull()?.items.orEmpty() }
                 "docuseries" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", genre = "Documentary", allowNsfw = allowNsfw)
                 else -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", genre = filterLabel, allowNsfw = allowNsfw)
             }
             MediaApiConfig.TabId.ALL -> when (lower) {
+                "trending" -> fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw)
+                "cinema" -> fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "NEWEST", allowNsfw = allowNsfw)
+                "bollywood" -> fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", country = "India", allowNsfw = allowNsfw)
+                "south indian" -> searchInternal("South Indian", MediaApiConfig.SubjectType.ALL, 1, 24, allowNsfw).getOrNull()?.items.orEmpty()
+                "hollywood" -> fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", country = "United States", allowNsfw = allowNsfw)
+                "k-drama" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "Korea", allowNsfw = allowNsfw)
+                "c-drama" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", country = "China", allowNsfw = allowNsfw)
                 "movies" -> fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw)
                 "tv shows" -> fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw)
                 "anime" -> (fetchAnimeSeriesList(1, 20, allowNsfw) + fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 20, "HOT", allowNsfw = allowNsfw)).distinctBy { it.id }

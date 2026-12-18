@@ -26,14 +26,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,11 +50,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,13 +68,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.domain.model.CastMember
+import com.aperture.app.domain.model.EpisodeQueryParser
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.theme.ApertureColors
@@ -92,8 +104,46 @@ fun DetailsScreen(
     ) {
         when {
             state.isLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(12.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ApertureColors.TextPrimary,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (viewModel.fallbackTitle.isNotBlank()) {
+                            Text(
+                                text = viewModel.fallbackTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                        Text(
+                            text = "Loading metadata…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                        )
+                    }
                 }
             }
             state.error != null && state.detail == null -> {
@@ -419,6 +469,61 @@ fun DetailsScreen(
                         item {
                             val currentSeason = detail.seasons.firstOrNull { it.seasonNumber == state.selectedSeason }
                                 ?: detail.seasons.first()
+                            val epCount = currentSeason.totalEpisodes.coerceAtLeast(1)
+                            val availableSeasonNums = remember(detail.seasons) {
+                                detail.seasons.map { it.seasonNumber }
+                            }
+                            var episodeSearchQuery by remember(detail.item.id) { mutableStateOf("") }
+                            var selectedRangeStart by remember(currentSeason.seasonNumber) { mutableIntStateOf(1) }
+                            val keyboard = LocalSoftwareKeyboardController.current
+
+                            val parsedSearch = remember(
+                                episodeSearchQuery,
+                                currentSeason.seasonNumber,
+                                epCount,
+                                availableSeasonNums,
+                            ) {
+                                EpisodeQueryParser.filterEpisodes(
+                                    query = episodeSearchQuery,
+                                    availableSeasons = availableSeasonNums,
+                                    currentSeason = currentSeason.seasonNumber,
+                                    totalEpisodes = epCount,
+                                )
+                            }
+
+                            LaunchedEffect(parsedSearch.targetSeason) {
+                                val targetS = parsedSearch.targetSeason
+                                if (targetS != null && targetS != state.selectedSeason) {
+                                    viewModel.selectSeason(targetS)
+                                }
+                            }
+
+                            val displayedEpisodes = remember(
+                                episodeSearchQuery,
+                                parsedSearch,
+                                selectedRangeStart,
+                                epCount,
+                            ) {
+                                if (episodeSearchQuery.isNotBlank()) {
+                                    parsedSearch.filteredEpisodes
+                                } else if (epCount > 40) {
+                                    val end = (selectedRangeStart + 49).coerceAtMost(epCount)
+                                    (selectedRangeStart..end).toList()
+                                } else {
+                                    (1..epCount).toList()
+                                }
+                            }
+
+                            fun launchEpisode(epNum: Int) {
+                                keyboard?.hide()
+                                viewModel.selectEpisode(epNum)
+                                viewModel.resolveAndPlay(
+                                    season = currentSeason.seasonNumber,
+                                    episode = epNum,
+                                    openSheetOnly = false,
+                                    onReadyToPlay = onLaunchPlayer,
+                                )
+                            }
 
                             Column(
                                 modifier = Modifier
@@ -426,12 +531,24 @@ fun DetailsScreen(
                                     .padding(vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(
-                                    text = "Seasons & Episodes",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = ApertureColors.TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Seasons & Episodes",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = ApertureColors.TextPrimary,
+                                    )
+                                    Text(
+                                        text = "$epCount ${if (epCount == 1) "episode" else "episodes"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ApertureColors.TextTertiary,
+                                    )
+                                }
 
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -453,65 +570,195 @@ fun DetailsScreen(
                                     }
                                 }
 
-                                val epCount = currentSeason.totalEpisodes.coerceAtLeast(1)
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    items((1..epCount).toList(), key = { it }) { epNum ->
-                                        val epProgress = episodeProgressList.firstOrNull {
-                                            it.season == currentSeason.seasonNumber && it.episode == epNum
-                                        }
-                                        val isSelected = state.selectedEpisode == epNum
-                                        GlassPanel(
-                                            shape = RoundedCornerShape(14.dp),
-                                            backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else ApertureColors.Charcoal,
-                                            borderColor = if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
-                                            modifier = Modifier
-                                                .width(120.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable {
-                                                    viewModel.selectEpisode(epNum)
-                                                    viewModel.resolveAndPlay(
-                                                        season = currentSeason.seasonNumber,
-                                                        episode = epNum,
-                                                        openSheetOnly = false,
-                                                        onReadyToPlay = onLaunchPlayer,
-                                                    )
-                                                },
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = "EP $epNum",
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = ApertureColors.TextPrimary,
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.PlayArrow,
-                                                        contentDescription = null,
-                                                        tint = ApertureColors.TextSecondary,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
-                                                val statusText = when {
-                                                    epProgress == null -> "Not started"
-                                                    epProgress.completed -> "Watched"
-                                                    else -> "In progress"
-                                                }
+                                // Episode Search & Jump Bar
+                                if (epCount > 1 || detail.seasons.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = episodeSearchQuery,
+                                            onValueChange = { episodeSearchQuery = it },
+                                            placeholder = {
                                                 Text(
-                                                    text = statusText,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    text = "Search episode (e.g. 145 or S1E145)",
+                                                    style = MaterialTheme.typography.bodyMedium,
                                                     color = ApertureColors.TextTertiary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Search,
+                                                    contentDescription = "Search episodes",
+                                                    tint = ApertureColors.TextSecondary,
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (episodeSearchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { episodeSearchQuery = "" }) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Clear,
+                                                            contentDescription = "Clear episode search",
+                                                            tint = ApertureColors.TextSecondary,
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                            keyboardActions = KeyboardActions(
+                                                onGo = {
+                                                    val targetEp = parsedSearch.exactEpisode
+                                                        ?: parsedSearch.filteredEpisodes.firstOrNull()
+                                                    if (targetEp != null) {
+                                                        launchEpisode(targetEp)
+                                                    } else {
+                                                        keyboard?.hide()
+                                                    }
+                                                },
+                                            ),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = ApertureColors.Charcoal,
+                                                unfocusedContainerColor = ApertureColors.Charcoal,
+                                                focusedBorderColor = ApertureColors.GlassBorder,
+                                                unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
+                                                focusedTextColor = ApertureColors.TextPrimary,
+                                                unfocusedTextColor = ApertureColors.TextPrimary,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("episode_search_input"),
+                                        )
+
+                                        val exactEp = parsedSearch.exactEpisode
+                                        if (exactEp != null) {
+                                            Button(
+                                                onClick = { launchEpisode(exactEp) },
+                                                enabled = !state.isResolvingSources,
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = ApertureColors.AccentWhite,
+                                                    contentColor = ApertureColors.PureBlack,
+                                                ),
+                                                modifier = Modifier
+                                                    .height(52.dp)
+                                                    .testTag("episode_jump_play_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Play episode $exactEp",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("EP $exactEp", fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Quick 50-episode range jump chips for long series & anime (e.g. Naruto / One Piece)
+                                if (epCount > 40 && episodeSearchQuery.isBlank()) {
+                                    val rangeStarts = remember(epCount) {
+                                        (1..epCount step 50).toList()
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(rangeStarts, key = { "range_$it" }) { start ->
+                                            val end = (start + 49).coerceAtMost(epCount)
+                                            val selected = selectedRangeStart == start
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = { selectedRangeStart = start },
+                                                label = { Text("$start–$end") },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = ApertureColors.CharcoalElevated,
+                                                    selectedLabelColor = ApertureColors.AccentWhite,
+                                                    containerColor = ApertureColors.Charcoal,
+                                                    labelColor = ApertureColors.TextTertiary,
+                                                ),
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = selected,
+                                                    borderColor = if (selected) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
+                                                ),
+                                                modifier = Modifier.testTag("episode_range_chip_$start"),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (displayedEpisodes.isEmpty()) {
+                                    Text(
+                                        text = "No episodes matching \"$episodeSearchQuery\" in Season ${currentSeason.seasonNumber} (1–$epCount).",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ApertureColors.TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    )
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(
+                                            items = displayedEpisodes,
+                                            key = { epNum -> "s${currentSeason.seasonNumber}_e$epNum" },
+                                        ) { epNum ->
+                                            val epProgress = episodeProgressList.firstOrNull {
+                                                it.season == currentSeason.seasonNumber && it.episode == epNum
+                                            }
+                                            val isSelected = state.selectedEpisode == epNum ||
+                                                parsedSearch.exactEpisode == epNum
+                                            GlassPanel(
+                                                shape = RoundedCornerShape(14.dp),
+                                                backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else ApertureColors.Charcoal,
+                                                borderColor = if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
+                                                modifier = Modifier
+                                                    .width(120.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .testTag("episode_card_$epNum")
+                                                    .clickable { launchEpisode(epNum) },
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = "EP $epNum",
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = ApertureColors.TextPrimary,
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PlayArrow,
+                                                            contentDescription = null,
+                                                            tint = ApertureColors.TextSecondary,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                    val statusText = when {
+                                                        epProgress == null -> "Not started"
+                                                        epProgress.completed -> "Watched"
+                                                        else -> "In progress"
+                                                    }
+                                                    Text(
+                                                        text = statusText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ApertureColors.TextTertiary,
+                                                    )
+                                                }
                                             }
                                         }
                                     }

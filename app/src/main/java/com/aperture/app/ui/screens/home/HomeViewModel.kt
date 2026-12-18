@@ -10,6 +10,7 @@ import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeFeed
+import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -99,12 +100,8 @@ class HomeViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
-        MediaApiConfig.TabId.ALL -> listOf("All", "Movies", "TV Shows", "Anime", "Action", "Sci-Fi", "Thriller", "Comedy", "Drama")
-        MediaApiConfig.TabId.MOVIE -> listOf("All", "Action", "Sci-Fi", "Horror", "Thriller", "Comedy", "Romance", "Animation", "Crime")
-        MediaApiConfig.TabId.TV_SERIES -> listOf("All", "Drama", "Crime", "Sci-Fi", "Comedy", "K-Drama", "Thriller", "Fantasy", "Docuseries")
-        MediaApiConfig.TabId.ANIME -> listOf("All", "Shonen", "Action", "Isekai", "Fantasy", "Movies", "Seinen", "Romance", "Sci-Fi", "Donghua")
-    }
+    fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> =
+        LocalGenreCatalog.filterChipsForTab(tabId)
 
     fun stateForTab(tabId: MediaApiConfig.TabId): StateFlow<HomeUiState> {
         val flow = feedStates.getOrPut(tabId) {
@@ -178,16 +175,19 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        val localMatches = flow.value.feed?.sections.orEmpty()
+        val allLoadedSections = buildList {
+            flow.value.feed?.sections?.let { addAll(it) }
+            feedStates.values.forEach { stateFlow ->
+                stateFlow.value.feed?.sections?.let { addAll(it) }
+            }
+        }
+        val localMatches = allLoadedSections
             .flatMap { sec ->
                 if (sec.title.contains(filterLabel, ignoreCase = true)) {
                     sec.items
                 } else {
                     sec.items.filter { item ->
-                        item.genres.any { it.contains(filterLabel, ignoreCase = true) } ||
-                            (filterLabel == "Movies" && item.category == MediaCategory.MOVIE) ||
-                            (filterLabel == "TV Shows" && item.category == MediaCategory.TV_SERIES) ||
-                            (filterLabel == "Anime" && item.category == MediaCategory.ANIME)
+                        LocalGenreCatalog.matches(item, filterLabel, sec.title)
                     }
                 }
             }
@@ -196,14 +196,14 @@ class HomeViewModel @Inject constructor(
 
         flow.value = flow.value.copy(
             selectedFilter = filterLabel,
-            isLoadingFilter = true,
+            isLoadingFilter = localMatches.isEmpty(),
             filteredItems = localMatches,
         )
 
         viewModelScope.launch {
             mediaRepository.browseSpecificCategory(tabId, filterLabel)
                 .onSuccess { fetched ->
-                    val merged = (fetched + localMatches)
+                    val merged = (localMatches + fetched)
                         .let { items -> if (currentAllowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) } }
                         .distinctBy { it.id }
                     if (merged.isNotEmpty()) {

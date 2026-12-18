@@ -40,8 +40,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +87,14 @@ fun HomeScreen(
     val filterChips = remember(tabId) { viewModel.filterChipsForTab(tabId) }
     val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
         (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty())
+    val hasFeedData = uiState.feed != null
+    var postersReady by remember(tabId) { mutableStateOf(false) }
+    LaunchedEffect(hasFeedData) {
+        if (hasFeedData && !postersReady) {
+            kotlinx.coroutines.yield()
+            postersReady = true
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -305,6 +316,7 @@ fun HomeScreen(
                                         title = section.title,
                                         items = section.items,
                                         onItemClick = onMediaClick,
+                                        showPosters = postersReady,
                                     )
                                 }
                             } else if (uiState.isLoading) {
