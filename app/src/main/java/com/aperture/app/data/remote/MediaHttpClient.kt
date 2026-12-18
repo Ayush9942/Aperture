@@ -3,6 +3,7 @@ package com.aperture.app.data.remote
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.remote.model.ApiEnvelope
 import com.aperture.app.data.remote.model.H5PlayDataModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,9 +38,10 @@ class MediaHttpClient @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private val tokenMutex = Mutex()
+    private val homeFetchMutex = Mutex()
     private val hostTokens = ConcurrentHashMap<String, String>()
     private val tokenAttemptTimestamps = ConcurrentHashMap<String, Long>()
-    private val tokenRetryCooldownMs = 30_000L
+    private val tokenRetryCooldownMs = 2_500L
 
     // Circuit breaker per mirror host (mirrors upstream.py _host_failures)
     private data class HostFailure(val count: Int, val coolingUntilMs: Long)
@@ -92,44 +94,56 @@ class MediaHttpClient @Inject constructor(
             if (recheck != null && System.currentTimeMillis() - recheck < tokenRetryCooldownMs) {
                 return@withLock ""
             }
-            tokenAttemptTimestamps[host] = System.currentTimeMillis()
-            fetchToken(host)
+            val token = fetchToken(host)
+            if (token.isNotBlank()) {
+                tokenAttemptTimestamps.remove(host)
+            } else {
+                tokenAttemptTimestamps[host] = System.currentTimeMillis()
+            }
+            token
         }
     }
 
-    private suspend fun fetchToken(host: String): String = withContext(Dispatchers.IO) {
-        val url = "${MediaApiConfig.API_BASE}${MediaApiConfig.HOME_PATH}?host=${encode(host)}"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", MediaApiConfig.USER_AGENT)
-            .header("Referer", "https://$host/")
-            .header("Origin", "https://$host")
-            .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
-            .header("X-Request-Lang", "en")
-            .header("Accept", "application/json")
-            .get()
-            .build()
+    private suspend fun fetchToken(host: String): String = homeFetchMutex.withLock {
+        hostTokens[host]?.let { return@withLock it }
+        withContext(Dispatchers.IO) {
+            val url = "${MediaApiConfig.API_BASE}${MediaApiConfig.HOME_PATH}?host=${encode(host)}"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", MediaApiConfig.USER_AGENT)
+                .header("Referer", "https://$host/")
+                .header("Origin", "https://$host")
+                .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+                .header("X-Request-Lang", "en")
+                .header("Accept", "application/json")
+                .get()
+                .build()
 
-        runCatching {
-            okHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use ""
-                val token = extractTokenFromHeaders(resp)
-                if (token.isNotBlank()) {
-                    hostTokens[host] = token
-                }
-                val rawBody = resp.body?.string().orEmpty()
-                if (rawBody.isNotBlank()) {
-                    runCatching { unwrapEnvelope(rawBody) }.onSuccess { unwrapped ->
-                        responseCache[MediaApiConfig.HOME_PATH] = CacheEntry(
-                            dataJson = unwrapped,
-                            expiresAtMs = System.currentTimeMillis() + cacheTtlMs,
-                        )
-                        recordHostSuccess(host)
+            try {
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use ""
+                    val token = extractTokenFromHeaders(resp)
+                    if (token.isNotBlank()) {
+                        hostTokens[host] = token
                     }
+                    val rawBody = resp.body?.string().orEmpty()
+                    if (rawBody.isNotBlank()) {
+                        runCatching { unwrapEnvelope(rawBody) }.onSuccess { unwrapped ->
+                            responseCache[MediaApiConfig.HOME_PATH] = CacheEntry(
+                                dataJson = unwrapped,
+                                expiresAtMs = System.currentTimeMillis() + cacheTtlMs,
+                            )
+                            recordHostSuccess(host)
+                        }
+                    }
+                    token
                 }
-                token
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                ""
             }
-        }.getOrDefault("")
+        }
     }
 
     private fun extractTokenFromHeaders(resp: okhttp3.Response): String {
@@ -196,9 +210,24 @@ class MediaHttpClient @Inject constructor(
                 return json.decodeFromString(serializer, cached.dataJson)
             }
         }
-        val dataJson = executeWithFallback("GET", fullPath, body = null, customHostPool = customHostPool)
-        if (useCache) {
-            responseCache[fullPath] = CacheEntry(dataJson, System.currentTimeMillis() + cacheTtlMs)
+        val dataJson = if (fullPath == MediaApiConfig.HOME_PATH) {
+            homeFetchMutex.withLock {
+                if (useCache) {
+                    val coalesced = responseCache[fullPath]
+                    if (coalesced != null && System.currentTimeMillis() < coalesced.expiresAtMs) {
+                        return@withLock coalesced.dataJson
+                    }
+                }
+                executeWithFallback("GET", fullPath, body = null, customHostPool = customHostPool).also { fresh ->
+                    responseCache[fullPath] = CacheEntry(fresh, System.currentTimeMillis() + cacheTtlMs)
+                }
+            }
+        } else {
+            executeWithFallback("GET", fullPath, body = null, customHostPool = customHostPool).also { fresh ->
+                if (useCache) {
+                    responseCache[fullPath] = CacheEntry(fresh, System.currentTimeMillis() + cacheTtlMs)
+                }
+            }
         }
         return json.decodeFromString(serializer, dataJson)
     }
@@ -344,7 +373,7 @@ class MediaHttpClient @Inject constructor(
         body: String?,
         customHostPool: List<String>? = null,
     ): String = withContext(Dispatchers.IO) {
-        val hosts = orderedHosts(customHostPool).take(3)
+        val hosts = orderedHosts(customHostPool).take(2)
 
         var lastError: Throwable? = null
         var lastStatus: Int? = null

@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 data class StartupUiState(
@@ -46,15 +45,8 @@ class StartupViewModel @Inject constructor(
             preferencesRepository.preferences.first()
             providerManager.ensureDefaultProviders()
 
-            // Enter app immediately so Continue Watching, Recently Seen, and cached feeds appear at once
+            // Enter app immediately so HomeViewModel drives a single uncontested /home + token load
             _startupState.value = StartupUiState(isInitialized = true, error = null)
-
-            // Warm up remote session token in background
-            launch {
-                withTimeoutOrNull(4500L) {
-                    mediaRepository.initialize()
-                }
-            }
         }
     }
 }

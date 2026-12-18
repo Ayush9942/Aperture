@@ -57,9 +57,9 @@ class MediaRepository @Inject constructor(
     private data class CachedFeed(val feed: HomeFeed, val expiresAtMs: Long)
     private val feedCache = ConcurrentHashMap<Pair<MediaApiConfig.TabId, Boolean>, CachedFeed>()
     private val feedTtlMs = 5 * 60 * 1000L
-    private val diskFeedTtlMs = 24 * 60 * 60 * 1000L
+    private val diskFeedTtlMs = 7L * 24L * 60L * 60L * 1000L
 
-    private val feedSemaphore = Semaphore(permits = 6)
+    private val feedSemaphore = Semaphore(permits = 10)
 
     private fun feedDiskDir(): File = File(context.cacheDir, "feeds").apply { mkdirs() }
 
@@ -125,63 +125,58 @@ class MediaRepository @Inject constructor(
 
         when (tabId) {
             MediaApiConfig.TabId.ALL -> {
-                // Stage 1: Fetch /home, trending, and newest concurrently; emit /home first on cold load
-                val (home, trending, newest) = coroutineScope {
-                    val homeDef = async { runGuarded(5500L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw) } }
-                    val trendDef = async { runGuarded(5000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                // Step 1: Fetch /home first in one uncontested round-trip (also warms Bearer token for filter calls)
+                val home = runGuarded(9500L, ::recordFailure) {
+                    fetchHomeOperatingFeed(allowNsfw, useCache = !forceRefresh)
+                }
+                if (home != null && (home.sections.isNotEmpty() || home.featuredBanners.isNotEmpty())) {
+                    val quickFallbacks = LocalGenreCatalog.buildFallbackSectionsForTab(
+                        tabId = tabId,
+                        pool = home.sections.flatMap { it.items },
+                    )
+                    val quickFeed = sanitizeFeed(
+                        HomeFeed(
+                            featuredBanners = home.featuredBanners,
+                            sections = (home.sections + quickFallbacks).distinctBy { it.title },
+                        ),
+                        allowNsfw,
+                    )
+                    if (quickFeed.sections.isNotEmpty() || quickFeed.featuredBanners.isNotEmpty()) {
+                        writeDiskFeed(tabId, allowNsfw, quickFeed)
+                        emit(Result.success(quickFeed))
+                        hasEmittedFeed = true
+                    }
+                }
+
+                // Step 2: Run all remaining catalog rows in ONE parallel batch using the warmed token & HTTP/2 pool
+                val (trending, newest, movies, tvShows, animeSeries, docs) = coroutineScope {
+                    val trdDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
                     val newDef = async {
-                        runGuarded(5000L, ::recordFailure) {
+                        runGuarded(7000L, ::recordFailure) {
                             fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "NEWEST", allowNsfw = allowNsfw)
                                 .ifEmpty {
-                                    nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.RECENTLY_UPDATED)
-                                        .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                    withTimeoutOrNull(3500L) {
+                                        nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.RECENTLY_UPDATED)
+                                            .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                    } ?: emptyList()
                                 }
                         } ?: emptyList()
                     }
-
-                    val homeResult = homeDef.await()
-                    if (!hasEmittedFeed && homeResult != null && (homeResult.sections.isNotEmpty() || homeResult.featuredBanners.isNotEmpty())) {
-                        val quickFeed = sanitizeFeed(homeResult, allowNsfw)
-                        if (quickFeed.sections.isNotEmpty() || quickFeed.featuredBanners.isNotEmpty()) {
-                            emit(Result.success(quickFeed))
-                            hasEmittedFeed = true
-                        }
-                    }
-                    Triple(homeResult, trendDef.await(), newDef.await())
-                }
-
-                val stage1Sections = buildList {
-                    if (trending.isNotEmpty()) add(HomeSection("Trending Right Now", trending))
-                    if (newest.isNotEmpty()) add(HomeSection("New Releases", newest))
-                    home?.sections.orEmpty().forEach { add(it) }
-                }.distinctBy { it.title }
-
-                val stage1Banners = home?.featuredBanners.orEmpty()
-                    .ifEmpty { (trending + newest).filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.distinctBy { it.id }.take(7) }
-
-                val stage1Feed = sanitizeFeed(HomeFeed(featuredBanners = stage1Banners, sections = stage1Sections), allowNsfw)
-                if (stage1Feed.sections.isNotEmpty() || stage1Feed.featuredBanners.isNotEmpty()) {
-                    emit(Result.success(stage1Feed))
-                    hasEmittedFeed = true
-                }
-
-                // Stage 2: Movies, TV, Anime Series & Documentaries from /subject/filter
-                val (movies, tvShows, animeSeries, docs) = coroutineScope {
-                    val movDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val tvDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val movDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val tvDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
                     val aniDef = async { runGuarded(7500L, ::recordFailure) { fetchAnimeSeriesList(1, 24, allowNsfw) } ?: emptyList() }
-                    val docDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 20, "HOT", genre = "Documentary", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Quad(movDef.await(), tvDef.await(), aniDef.await(), docDef.await())
+                    val docDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 20, "HOT", genre = "Documentary", allowNsfw = allowNsfw) } ?: emptyList() }
+                    Sextuple(trdDef.await(), newDef.await(), movDef.await(), tvDef.await(), aniDef.await(), docDef.await())
                 }
 
                 val primarySections = buildList {
-                    if (trending.isNotEmpty()) add(HomeSection("Trending Right Now", trending))
-                    if (newest.isNotEmpty()) add(HomeSection("New Releases", newest))
                     home?.sections.orEmpty().forEach { add(it) }
                     if (movies.isNotEmpty()) add(HomeSection("Popular Movies", movies))
                     if (tvShows.isNotEmpty()) add(HomeSection("Popular TV Shows", tvShows))
                     if (animeSeries.isNotEmpty()) add(HomeSection("Popular Anime Series", animeSeries))
                     if (docs.isNotEmpty()) add(HomeSection("Documentaries", docs))
+                    if (newest.isNotEmpty()) add(HomeSection("New Releases", newest))
+                    if (trending.isNotEmpty()) add(HomeSection("Trending Right Now", trending))
                 }
                 val fallbackSections = LocalGenreCatalog.buildFallbackSectionsForTab(
                     tabId = tabId,
@@ -189,8 +184,11 @@ class MediaRepository @Inject constructor(
                 )
                 val fullSections = (primarySections + fallbackSections).distinctBy { it.title }
 
-                val fullBanners = stage1Feed.featuredBanners.ifEmpty {
-                    (movies + tvShows + animeSeries).filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.distinctBy { it.id }.take(7)
+                val fullBanners = home?.featuredBanners.orEmpty().ifEmpty {
+                    (trending + movies + tvShows + animeSeries)
+                        .filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
+                        .distinctBy { it.id }
+                        .take(7)
                 }
 
                 val fullFeed = sanitizeFeed(HomeFeed(featuredBanners = fullBanners, sections = fullSections), allowNsfw)
@@ -206,9 +204,9 @@ class MediaRepository @Inject constructor(
             }
 
             MediaApiConfig.TabId.MOVIE -> {
-                val (popular, newest, topRated) = coroutineScope {
+                val (popular, newest, topRated, action, sciFi, thriller, comedy, animated) = coroutineScope {
                     val popDef = async {
-                        runGuarded(6500L, ::recordFailure) {
+                        runGuarded(7500L, ::recordFailure) {
                             fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw)
                                 .ifEmpty {
                                     nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.MOVIES)
@@ -216,33 +214,14 @@ class MediaRepository @Inject constructor(
                                 }
                         } ?: emptyList()
                     }
-                    val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val ratDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Triple(popDef.await(), newDef.await(), ratDef.await())
-                }
-
-                val stage1Feed = sanitizeFeed(
-                    HomeFeed(
-                        featuredBanners = popular.filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.take(7),
-                        sections = buildList {
-                            if (popular.isNotEmpty()) add(HomeSection("Popular Movies", popular))
-                            if (newest.isNotEmpty()) add(HomeSection("New Movie Releases", newest))
-                            if (topRated.isNotEmpty()) add(HomeSection("Top Rated Movies", topRated))
-                        },
-                    ),
-                    allowNsfw,
-                )
-                if (stage1Feed.sections.isNotEmpty() || stage1Feed.featuredBanners.isNotEmpty()) {
-                    emit(Result.success(stage1Feed))
-                }
-
-                val (action, sciFi, thriller, comedy, animated) = coroutineScope {
-                    val actDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Action", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val sciDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Sci-Fi", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val thrDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Thriller", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val comDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Comedy", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val aniDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Animation", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Quintuple(actDef.await(), sciDef.await(), thrDef.await(), comDef.await(), aniDef.await())
+                    val newDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val ratDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val actDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Action", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val sciDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Sci-Fi", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val thrDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Thriller", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val comDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Comedy", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val aniDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 20, "HOT", genre = "Animation", allowNsfw = allowNsfw) } ?: emptyList() }
+                    Octuple(popDef.await(), newDef.await(), ratDef.await(), actDef.await(), sciDef.await(), thrDef.await(), comDef.await(), aniDef.await())
                 }
 
                 val moviePrimary = buildList {
@@ -262,7 +241,7 @@ class MediaRepository @Inject constructor(
 
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
-                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (action + sciFi + popular).take(7) },
+                        featuredBanners = (popular + action + sciFi).filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.distinctBy { it.id }.take(7),
                         sections = (moviePrimary + movieFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
@@ -278,9 +257,9 @@ class MediaRepository @Inject constructor(
             }
 
             MediaApiConfig.TabId.TV_SERIES -> {
-                val (popular, newest, topRated) = coroutineScope {
+                val (popular, newest, topRated, crime, sciFi, kDrama, cDrama, shortTv) = coroutineScope {
                     val popDef = async {
-                        runGuarded(6500L, ::recordFailure) {
+                        runGuarded(7500L, ::recordFailure) {
                             fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw)
                                 .ifEmpty {
                                     nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.TV_SERIES)
@@ -288,42 +267,23 @@ class MediaRepository @Inject constructor(
                                 }
                         } ?: emptyList()
                     }
-                    val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val ratDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Triple(popDef.await(), newDef.await(), ratDef.await())
-                }
-
-                val stage1Feed = sanitizeFeed(
-                    HomeFeed(
-                        featuredBanners = popular.filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.take(7),
-                        sections = buildList {
-                            if (popular.isNotEmpty()) add(HomeSection("Popular TV Shows", popular))
-                            if (newest.isNotEmpty()) add(HomeSection("New Episodes & Series", newest))
-                            if (topRated.isNotEmpty()) add(HomeSection("Top Rated Series", topRated))
-                        },
-                    ),
-                    allowNsfw,
-                )
-                if (stage1Feed.sections.isNotEmpty() || stage1Feed.featuredBanners.isNotEmpty()) {
-                    emit(Result.success(stage1Feed))
-                }
-
-                val (crime, sciFi, kDrama, cDrama, shortTv) = coroutineScope {
-                    val criDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", genre = "Crime", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val sciDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", genre = "Sci-Fi", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val kdrDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", country = "Korea", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val cdrDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", country = "China", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val newDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val ratDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val criDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", genre = "Crime", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val sciDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", genre = "Sci-Fi", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val kdrDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", country = "Korea", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val cdrDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", country = "China", allowNsfw = allowNsfw) } ?: emptyList() }
                     val shtDef = async {
-                        runGuarded(6500L, ::recordFailure) {
-                            val webShortTv = nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.SHORT_TV)
-                                .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
-                            webShortTv.ifEmpty {
-                                searchInternal("drama", MediaApiConfig.SubjectType.SHORT_TV, page = 1, perPage = 20, allowNsfw = allowNsfw)
-                                    .getOrNull()?.items.orEmpty()
-                            }
+                        runGuarded(7000L, ::recordFailure) {
+                            searchInternal("drama", MediaApiConfig.SubjectType.SHORT_TV, page = 1, perPage = 20, allowNsfw = allowNsfw)
+                                .getOrNull()?.items.orEmpty()
+                                .ifEmpty {
+                                    nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.SHORT_TV)
+                                        .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                }
                         } ?: emptyList()
                     }
-                    Quintuple(criDef.await(), sciDef.await(), kdrDef.await(), cdrDef.await(), shtDef.await())
+                    Octuple(popDef.await(), newDef.await(), ratDef.await(), criDef.await(), sciDef.await(), kdrDef.await(), cdrDef.await(), shtDef.await())
                 }
 
                 val tvPrimary = buildList {
@@ -343,7 +303,7 @@ class MediaRepository @Inject constructor(
 
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
-                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (crime + sciFi + popular).take(7) },
+                        featuredBanners = (popular + crime + sciFi).filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }.distinctBy { it.id }.take(7),
                         sections = (tvPrimary + tvFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
@@ -359,40 +319,15 @@ class MediaRepository @Inject constructor(
             }
 
             MediaApiConfig.TabId.ANIME -> {
-                // Exact /anime hub architecture from catalog.py
-                val (animeSeries, trendingAnime, newestAnime) = coroutineScope {
+                val (animeSeries, trendingAnime, newestAnime, animeMovies, homeOps, topRatedAnime, actionAnime) = coroutineScope {
                     val serDef = async { runGuarded(7500L, ::recordFailure) { fetchAnimeSeriesList(1, 24, allowNsfw) } ?: emptyList() }
-                    val trdDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Triple(serDef.await(), trdDef.await(), newDef.await())
-                }
-
-                val stage1Banners = (trendingAnime + animeSeries)
-                    .filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
-                    .distinctBy { it.id }
-                    .take(7)
-
-                val stage1Feed = sanitizeFeed(
-                    HomeFeed(
-                        featuredBanners = stage1Banners,
-                        sections = buildList {
-                            if (animeSeries.isNotEmpty()) add(HomeSection("Popular Anime Series", animeSeries))
-                            if (trendingAnime.isNotEmpty()) add(HomeSection("Trending Anime", trendingAnime))
-                            if (newestAnime.isNotEmpty()) add(HomeSection("New Anime Releases", newestAnime))
-                        }.distinctBy { it.title },
-                    ),
-                    allowNsfw,
-                )
-                if (stage1Feed.sections.isNotEmpty() || stage1Feed.featuredBanners.isNotEmpty()) {
-                    emit(Result.success(stage1Feed))
-                }
-
-                val (animeMovies, homeOps, topRatedAnime, actionAnime) = coroutineScope {
-                    val movDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", genre = "Animation", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val homDef = async { runGuarded(6500L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw) } }
-                    val ratDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 20, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val actDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 20, "HOT", genre = "Action", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Quad(movDef.await(), homDef.await(), ratDef.await(), actDef.await())
+                    val trdDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val newDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val movDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", genre = "Animation", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val homDef = async { runGuarded(7000L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw, useCache = true) } }
+                    val ratDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 20, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val actDef = async { runGuarded(7000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ANIME.value, 1, 20, "HOT", genre = "Action", allowNsfw = allowNsfw) } ?: emptyList() }
+                    Septuple(serDef.await(), trdDef.await(), newDef.await(), movDef.await(), homDef.await(), ratDef.await(), actDef.await())
                 }
 
                 val featuredTopAnime = homeOps?.sections.orEmpty()
@@ -416,7 +351,10 @@ class MediaRepository @Inject constructor(
 
                 val fullFeed = sanitizeFeed(
                     HomeFeed(
-                        featuredBanners = stage1Feed.featuredBanners.ifEmpty { (animeMovies + topRatedAnime).take(7) },
+                        featuredBanners = (trendingAnime + animeSeries + animeMovies + topRatedAnime)
+                            .filter { it.posterUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
+                            .distinctBy { it.id }
+                            .take(7),
                         sections = (animePrimary + animeFallbacks).distinctBy { it.title },
                     ),
                     allowNsfw,
@@ -501,13 +439,6 @@ class MediaRepository @Inject constructor(
         perPage: Int = 24,
         allowNsfw: Boolean = false,
     ): List<MediaItem> = coroutineScope {
-        val webDef = async {
-            if (page == 1) {
-                nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.ANIMATED_SERIES)
-            } else {
-                emptyList()
-            }
-        }
         val animTvDef = async {
             runCatching {
                 fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, page, perPage, "HOT", genre = "Animation", allowNsfw = allowNsfw)
@@ -519,9 +450,19 @@ class MediaRepository @Inject constructor(
                     .getOrNull()?.items.orEmpty()
             }.getOrDefault(emptyList())
         }
-        (webDef.await() + animTvDef.await() + searchDef.await())
+        val apiCombined = (animTvDef.await() + searchDef.await())
             .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
             .distinctBy { it.id }
+
+        if (apiCombined.isNotEmpty() || page > 1) {
+            return@coroutineScope apiCombined
+        }
+
+        withTimeoutOrNull(4000L) {
+            nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.ANIMATED_SERIES)
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
+                .distinctBy { it.id }
+        } ?: emptyList()
     }
 
     private suspend fun <T> runGuarded(
@@ -650,12 +591,13 @@ class MediaRepository @Inject constructor(
 
     private suspend fun fetchHomeOperatingFeed(
         allowNsfw: Boolean = false,
+        useCache: Boolean = true,
     ): HomeFeed {
         val homeData = httpClient.get(
             path = MediaApiConfig.HOME_PATH,
             params = emptyMap(),
             serializer = H5HomeDataModel.serializer(),
-            useCache = true,
+            useCache = useCache,
         )
 
         val featured = mutableListOf<MediaItem>()
@@ -1000,4 +942,7 @@ class MediaRepository @Inject constructor(
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
     private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
+    private data class Sextuple<A, B, C, D, E, F>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F)
+    private data class Septuple<A, B, C, D, E, F, G>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F, val seventh: G)
+    private data class Octuple<A, B, C, D, E, F, G, H>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F, val seventh: G, val eighth: H)
 }
