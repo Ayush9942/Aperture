@@ -32,6 +32,9 @@ class UserPreferencesRepository @Inject constructor(
         val AUTO_ENTER_PIP = booleanPreferencesKey("auto_enter_pip")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val CONTROLS_AUTO_HIDE_MS = longPreferencesKey("controls_auto_hide_ms")
+        val VOLUME_GESTURE_ENABLED = booleanPreferencesKey("volume_gesture_enabled")
+        val BRIGHTNESS_GESTURE_ENABLED = booleanPreferencesKey("brightness_gesture_enabled")
+        val HOLD_TO_2X_ENABLED = booleanPreferencesKey("hold_to_2x_enabled")
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val RESUME_PLAYBACK = booleanPreferencesKey("resume_playback")
         val SUBTITLE_ENABLED = booleanPreferencesKey("subtitle_enabled")
@@ -52,6 +55,9 @@ class UserPreferencesRepository @Inject constructor(
             autoEnterPip = prefs[Keys.AUTO_ENTER_PIP] ?: true,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             controlsAutoHideMs = prefs[Keys.CONTROLS_AUTO_HIDE_MS] ?: 3500L,
+            volumeGestureEnabled = prefs[Keys.VOLUME_GESTURE_ENABLED] ?: true,
+            brightnessGestureEnabled = prefs[Keys.BRIGHTNESS_GESTURE_ENABLED] ?: true,
+            holdTo2xEnabled = prefs[Keys.HOLD_TO_2X_ENABLED] ?: true,
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
             resumePlayback = prefs[Keys.RESUME_PLAYBACK] ?: true,
             subtitleEnabled = prefs[Keys.SUBTITLE_ENABLED] ?: true,
@@ -93,6 +99,18 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateControlsAutoHideMs(delayMs: Long) {
         context.dataStore.edit { it[Keys.CONTROLS_AUTO_HIDE_MS] = delayMs }
+    }
+
+    suspend fun updateVolumeGestureEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.VOLUME_GESTURE_ENABLED] = enabled }
+    }
+
+    suspend fun updateBrightnessGestureEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BRIGHTNESS_GESTURE_ENABLED] = enabled }
+    }
+
+    suspend fun updateHoldTo2xEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.HOLD_TO_2X_ENABLED] = enabled }
     }
 
     suspend fun updateAutoPlayNext(enabled: Boolean) {

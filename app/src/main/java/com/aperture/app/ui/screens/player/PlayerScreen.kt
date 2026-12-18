@@ -25,6 +25,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,19 +33,23 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +107,7 @@ import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -954,6 +961,25 @@ fun PlayerScreen(
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var volumeAccumulator by remember { mutableFloatStateOf(0f) }
+    val gestureScope = rememberCoroutineScope()
+    var isHolding2x by remember { mutableStateOf(false) }
+    var speedBeforeHold2x by remember { mutableFloatStateOf(playbackSpeed) }
+    var suppressNextTap by remember { mutableStateOf(false) }
+
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            if (isHolding2x) {
+                exoPlayer.setPlaybackSpeed(speedBeforeHold2x)
+            }
+        }
+    }
+
+    LaunchedEffect(isPlaybackBlocked) {
+        if (isPlaybackBlocked && isHolding2x) {
+            isHolding2x = false
+            exoPlayer.setPlaybackSpeed(speedBeforeHold2x)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -961,9 +987,13 @@ fun PlayerScreen(
             .background(Color.Black)
             .clipToBounds()
             .onSizeChanged { containerWidthPx = it.width.coerceAtLeast(1) }
-            .pointerInput(isLocked, durationMs) {
+            .pointerInput(isLocked, durationMs, prefs.seekStepSeconds) {
                 detectTapGestures(
                     onTap = {
+                        if (suppressNextTap) {
+                            suppressNextTap = false
+                            return@detectTapGestures
+                        }
                         if (isLocked) {
                             showUnlockControls = !showUnlockControls
                         } else {
@@ -989,7 +1019,15 @@ fun PlayerScreen(
                     },
                 )
             }
-            .pointerInput(isLocked, durationMs) {
+            .pointerInput(
+                isLocked,
+                durationMs,
+                prefs.volumeGestureEnabled,
+                prefs.brightnessGestureEnabled,
+                prefs.holdTo2xEnabled,
+                isPlaybackBlocked,
+                inPipMode,
+            ) {
                 if (isLocked) return@pointerInput
                 val touchSlop = viewConfig.touchSlop
                 awaitEachGesture {
@@ -999,87 +1037,129 @@ fun PlayerScreen(
                     var axisLocked = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
                     var seekStartMs = 0L
                     var seekOffsetMs = 0L
+                    var activeHold2x = false
                     val isLeftSide = down.position.x < containerWidthPx / 2f
+                    val verticalGestureAllowed = if (isLeftSide) {
+                        prefs.brightnessGestureEnabled
+                    } else {
+                        prefs.volumeGestureEnabled
+                    }
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (axisLocked == 1 && durationMs > 0L) {
-                                exoPlayer.seekTo(scrubPosMs)
-                                currentPosMs = scrubPosMs
-                            }
-                            isHorizontalSeeking = false
-                            volumeAccumulator = 0f
-                            break
-                        }
-
-                        val delta = change.positionChange()
-                        if (axisLocked == 0) {
-                            totalDx += delta.x
-                            totalDy += delta.y
-                            if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
-                                if (abs(totalDx) > abs(totalDy)) {
-                                    axisLocked = 1
-                                    isHorizontalSeeking = true
-                                    seekStartMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                    seekOffsetMs = 0L
-                                    horizontalSeekOffsetMs = 0L
-                                } else {
-                                    axisLocked = 2
-                                    volumeAccumulator = 0f
-                                }
+                    val holdJob = if (!isPlaybackBlocked && !inPipMode && prefs.holdTo2xEnabled) {
+                        gestureScope.launch {
+                            delay(viewConfig.longPressTimeoutMillis.coerceAtMost(400L))
+                            if (axisLocked == 0 && !isLocked && !isPlaybackBlocked && exoPlayer.isPlaying) {
+                                activeHold2x = true
+                                suppressNextTap = true
+                                speedBeforeHold2x = playbackSpeed
+                                isHolding2x = true
+                                exoPlayer.setPlaybackSpeed(2.0f)
                             }
                         }
+                    } else {
+                        null
+                    }
 
-                        when (axisLocked) {
-                            1 -> {
-                                change.consume()
-                                if (durationMs > 0L) {
-                                    val sweepRangeMs = durationMs.coerceAtMost(150_000L).toFloat()
-                                    val deltaMs = ((delta.x / containerWidthPx.toFloat()) * sweepRangeMs).toLong()
-                                    seekOffsetMs += deltaMs
-                                    horizontalSeekOffsetMs = seekOffsetMs
-                                    scrubPosMs = (seekStartMs + seekOffsetMs).coerceIn(0L, durationMs)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                holdJob?.cancel()
+                                if (activeHold2x) {
+                                    change.consume()
+                                    isHolding2x = false
+                                    exoPlayer.setPlaybackSpeed(speedBeforeHold2x)
+                                    activeHold2x = false
+                                } else if (axisLocked == 1 && durationMs > 0L) {
+                                    exoPlayer.seekTo(scrubPosMs)
+                                    currentPosMs = scrubPosMs
                                 }
+                                isHorizontalSeeking = false
+                                volumeAccumulator = 0f
+                                break
                             }
-                            2 -> {
+
+                            if (activeHold2x) {
                                 change.consume()
-                                val fracDelta = -delta.y / 540f
-                                if (isLeftSide && activity != null) {
-                                    val lp = activity.window.attributes
-                                    val currentB = if (lp.screenBrightness < 0f) {
-                                        readSystemBrightness(context)
-                                    } else {
-                                        lp.screenBrightness
-                                    }
-                                    val nextB = (currentB + fracDelta).coerceIn(0.02f, 1.0f)
-                                    lp.screenBrightness = nextB
-                                    activity.window.attributes = lp
-                                    gestureHudIsBrightness = true
-                                    gestureHudFraction = nextB
-                                    gestureHudLabel = "${(nextB * 100).roundToInt()}%"
-                                } else {
-                                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    volumeAccumulator += fracDelta * maxVol
-                                    val step = volumeAccumulator.toInt()
-                                    val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                    if (step != 0) {
-                                        volumeAccumulator -= step
-                                        val nextVol = (curVol + step).coerceIn(0, maxVol)
-                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                                        val frac = nextVol.toFloat() / maxVol.toFloat()
-                                        gestureHudIsBrightness = false
-                                        gestureHudFraction = frac
-                                        gestureHudLabel = "${(frac * 100).roundToInt()}%"
-                                    } else if (gestureHudLabel == null) {
-                                        val frac = curVol.toFloat() / maxVol.toFloat()
-                                        gestureHudIsBrightness = false
-                                        gestureHudFraction = frac
-                                        gestureHudLabel = "${(frac * 100).roundToInt()}%"
+                                continue
+                            }
+
+                            val delta = change.positionChange()
+                            if (axisLocked == 0) {
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
+                                    holdJob?.cancel()
+                                    if (abs(totalDx) > abs(totalDy)) {
+                                        axisLocked = 1
+                                        isHorizontalSeeking = true
+                                        seekStartMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                        seekOffsetMs = 0L
+                                        horizontalSeekOffsetMs = 0L
+                                    } else if (verticalGestureAllowed) {
+                                        axisLocked = 2
+                                        volumeAccumulator = 0f
                                     }
                                 }
                             }
+
+                            when (axisLocked) {
+                                1 -> {
+                                    change.consume()
+                                    if (durationMs > 0L) {
+                                        val sweepRangeMs = durationMs.coerceAtMost(150_000L).toFloat()
+                                        val deltaMs = ((delta.x / containerWidthPx.toFloat()) * sweepRangeMs).toLong()
+                                        seekOffsetMs += deltaMs
+                                        horizontalSeekOffsetMs = seekOffsetMs
+                                        scrubPosMs = (seekStartMs + seekOffsetMs).coerceIn(0L, durationMs)
+                                    }
+                                }
+                                2 -> {
+                                    if (!verticalGestureAllowed) continue
+                                    change.consume()
+                                    val fracDelta = -delta.y / 540f
+                                    if (isLeftSide && activity != null) {
+                                        val lp = activity.window.attributes
+                                        val currentB = if (lp.screenBrightness < 0f) {
+                                            readSystemBrightness(context)
+                                        } else {
+                                            lp.screenBrightness
+                                        }
+                                        val nextB = (currentB + fracDelta).coerceIn(0.02f, 1.0f)
+                                        lp.screenBrightness = nextB
+                                        activity.window.attributes = lp
+                                        gestureHudIsBrightness = true
+                                        gestureHudFraction = nextB
+                                        gestureHudLabel = "${(nextB * 100).roundToInt()}%"
+                                    } else if (!isLeftSide) {
+                                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        volumeAccumulator += fracDelta * maxVol
+                                        val step = volumeAccumulator.toInt()
+                                        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                        if (step != 0) {
+                                            volumeAccumulator -= step
+                                            val nextVol = (curVol + step).coerceIn(0, maxVol)
+                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                            val frac = nextVol.toFloat() / maxVol.toFloat()
+                                            gestureHudIsBrightness = false
+                                            gestureHudFraction = frac
+                                            gestureHudLabel = "${(frac * 100).roundToInt()}%"
+                                        } else if (gestureHudLabel == null) {
+                                            val frac = curVol.toFloat() / maxVol.toFloat()
+                                            gestureHudIsBrightness = false
+                                            gestureHudFraction = frac
+                                            gestureHudLabel = "${(frac * 100).roundToInt()}%"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        holdJob?.cancel()
+                        if (activeHold2x) {
+                            isHolding2x = false
+                            exoPlayer.setPlaybackSpeed(speedBeforeHold2x)
                         }
                     }
                 }
@@ -1220,6 +1300,41 @@ fun PlayerScreen(
                 gestureHudIsBrightness = gestureHudIsBrightness,
                 toastMessage = toastMessage,
             )
+        }
+
+        // Hold-to-2x Speed Floating Indicator
+        AnimatedVisibility(
+            visible = isHolding2x && !inPipMode && !isLocked,
+            enter = fadeIn(animationSpec = tween(120)),
+            exit = fadeOut(animationSpec = tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 18.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.72f),
+                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "2× Speed",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Playing at 2x speed",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
 
         // Skip Intro / Recap / Outro / Credits Pill (only when real metadata matches current position)

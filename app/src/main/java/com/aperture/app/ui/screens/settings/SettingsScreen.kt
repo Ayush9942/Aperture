@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -279,6 +281,38 @@ fun SettingsScreen(
                     checked = prefs.autoPlayNextEpisode,
                     onCheckedChange = viewModel::setAutoPlayNext,
                     modifier = Modifier.testTag("settings_autoplay_next"),
+                )
+            }
+        }
+
+        // Player Gestures
+        item {
+            SettingsSection(title = "Gestures") {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.VolumeUp,
+                    title = "Volume Swipe Gesture",
+                    subtitle = "Swipe up or down on the right side to adjust audio",
+                    checked = prefs.volumeGestureEnabled,
+                    onCheckedChange = viewModel::setVolumeGestureEnabled,
+                    modifier = Modifier.testTag("settings_volume_gesture"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.BrightnessMedium,
+                    title = "Brightness Swipe Gesture",
+                    subtitle = "Swipe up or down on the left side to adjust brightness",
+                    checked = prefs.brightnessGestureEnabled,
+                    onCheckedChange = viewModel::setBrightnessGestureEnabled,
+                    modifier = Modifier.testTag("settings_brightness_gesture"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.FastForward,
+                    title = "Hold for 2x Speed",
+                    subtitle = "Press and hold anywhere on the video to play at 2x",
+                    checked = prefs.holdTo2xEnabled,
+                    onCheckedChange = viewModel::setHoldTo2xEnabled,
+                    modifier = Modifier.testTag("settings_hold_to_2x"),
                 )
             }
         }

@@ -137,6 +137,18 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateControlsAutoHideMs(delayMs)
     }
 
+    fun setVolumeGestureEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateVolumeGestureEnabled(enabled)
+    }
+
+    fun setBrightnessGestureEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateBrightnessGestureEnabled(enabled)
+    }
+
+    fun setHoldTo2xEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateHoldTo2xEnabled(enabled)
+    }
+
     fun setAutoPlayNext(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.updateAutoPlayNext(enabled)
     }
