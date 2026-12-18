@@ -11,6 +11,7 @@ import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,6 +73,15 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.clearHistory()
         }
+    }
+
+    fun playDownloadInApp(item: DownloadItemUi, onLaunchPlayer: (PlaybackLaunchPayload) -> Unit) {
+        val payload = downloadManager.buildInAppPlaybackPayload(item.entity)
+        if (payload == null) {
+            _downloadNotice.value = "Downloaded file could not be found."
+            return
+        }
+        onLaunchPlayer(payload)
     }
 
     fun playDownloadExternally(item: DownloadItemUi) {

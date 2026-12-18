@@ -221,6 +221,59 @@ class MediaDownloadManager @Inject constructor(
     fun observeSubjectDownloads(subjectId: String): Flow<List<DownloadEntity>> =
         downloadDao.observeForSubject(subjectId)
 
+    fun buildInAppPlaybackPayload(entity: DownloadEntity): com.aperture.app.ui.screens.details.PlaybackLaunchPayload? {
+        val dm = downloadManager ?: return null
+        val videoUri = runCatching { dm.getUriForDownloadedFile(entity.downloadId) }.getOrNull()
+            ?: return null
+        val subtitleUri = if (entity.subtitleDownloadId > 0L) {
+            runCatching { dm.getUriForDownloadedFile(entity.subtitleDownloadId) }.getOrNull()
+        } else {
+            null
+        }
+        val formatLabel = entity.fileName.substringAfterLast('.', "MP4").uppercase(Locale.ROOT)
+        val resolutionInt = entity.qualityLabel.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val stream = StreamSource(
+            id = "download_${entity.downloadId}",
+            url = videoUri.toString(),
+            qualityLabel = entity.qualityLabel.ifBlank { formatLabel },
+            resolution = resolutionInt,
+            format = formatLabel,
+            sizeBytes = entity.sizeBytes,
+            codec = "Offline",
+            providerId = "offline_download",
+            providerName = "Downloaded",
+            headers = emptyMap(),
+        )
+        val subtitles = if (subtitleUri != null) {
+            val langName = entity.subtitleLabel.ifBlank { "Subtitles" }
+            val langCode = langName.take(2).lowercase(Locale.ROOT)
+            listOf(
+                SubtitleTrack(
+                    id = "download_sub_${entity.subtitleDownloadId}",
+                    languageCode = langCode,
+                    languageName = langName,
+                    url = subtitleUri.toString(),
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        return com.aperture.app.ui.screens.details.PlaybackLaunchPayload(
+            subjectId = entity.subjectId,
+            detailPath = entity.detailPath,
+            title = entity.title,
+            posterUrl = entity.posterUrl,
+            backdropUrl = entity.backdropUrl,
+            categoryValue = entity.categoryValue,
+            season = entity.season,
+            episode = entity.episode,
+            totalEpisodesInSeason = 0,
+            streams = listOf(stream),
+            subtitles = subtitles,
+            initialStreamIndex = 0,
+        )
+    }
+
     fun openWithExternalPlayer(entity: DownloadEntity): Boolean {
         val dm = downloadManager ?: return false
         val uri = runCatching { dm.getUriForDownloadedFile(entity.downloadId) }.getOrNull()

@@ -1,5 +1,7 @@
 package com.aperture.app.ui.screens.player
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.logging.AppLogger
@@ -14,6 +16,7 @@ import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     val okHttpClient: OkHttpClient,
     private val libraryRepository: LibraryRepository,
     private val mediaRepository: MediaRepository,
@@ -110,15 +114,24 @@ class PlayerViewModel @Inject constructor(
             _useExoFallbackSubtitle.value = false
             val parsed = withContext(Dispatchers.IO) {
                 runCatching {
-                    val reqBuilder = Request.Builder().url(track.url).get()
-                    headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-                    okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                        if (!resp.isSuccessful) {
-                            throw IllegalStateException("HTTP ${resp.code}")
+                    val isLocalUri = track.url.startsWith("content://", ignoreCase = true) ||
+                        track.url.startsWith("file://", ignoreCase = true)
+                    val body = if (isLocalUri) {
+                        context.contentResolver.openInputStream(Uri.parse(track.url))
+                            ?.bufferedReader()
+                            ?.use { it.readText() }
+                            .orEmpty()
+                    } else {
+                        val reqBuilder = Request.Builder().url(track.url).get()
+                        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                        okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                throw IllegalStateException("HTTP ${resp.code}")
+                            }
+                            resp.body?.string().orEmpty()
                         }
-                        val body = resp.body?.string().orEmpty()
-                        SubtitleParser.parse(body)
                     }
+                    SubtitleParser.parse(body)
                 }.onFailure { err ->
                     appLogger.w("PlayerViewModel", "Client subtitle parse failed for ${track.url}: ${err.message}")
                 }.getOrNull()

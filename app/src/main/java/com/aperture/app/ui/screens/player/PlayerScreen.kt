@@ -95,6 +95,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -347,9 +348,13 @@ fun PlayerScreen(
         OkHttpDataSource.Factory(viewModel.okHttpClient)
     }
 
+    val mediaDataSourceFactory = remember(context, okHttpDataSourceFactory) {
+        DefaultDataSource.Factory(context, okHttpDataSourceFactory)
+    }
+
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpDataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
             .build()
     }
 
@@ -488,16 +493,23 @@ fun PlayerScreen(
     }
 
     fun buildMediaItem(stream: StreamSource): MediaItem {
-        val builder = MediaItem.Builder().setUri(stream.url)
+        val builder = MediaItem.Builder().setUri(Uri.parse(stream.url))
         // Only attach SubtitleConfiguration to ExoPlayer if falling back for ASS/SSA or unparsed track
         val sub = activePayload.subtitles.getOrNull(selectedSidecarSubIndex)
         if (sub != null && useExoFallbackSubtitle && selectedEmbeddedSubTrack == null) {
+            val subUri = Uri.parse(sub.url)
+            val resolvedType = if (subUri.scheme.equals("content", ignoreCase = true)) {
+                runCatching { context.contentResolver.getType(subUri) }.getOrNull().orEmpty()
+            } else {
+                ""
+            }
             val mime = when {
-                sub.url.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-                sub.url.contains(".ass", ignoreCase = true) || sub.url.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                resolvedType.contains("vtt", ignoreCase = true) || sub.url.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                resolvedType.contains("ssa", ignoreCase = true) || resolvedType.contains("ass", ignoreCase = true) ||
+                    sub.url.contains(".ass", ignoreCase = true) || sub.url.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
                 .setMimeType(mime)
                 .setLanguage(sub.languageCode)
                 .setLabel(sub.languageName)

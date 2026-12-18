@@ -73,12 +73,14 @@ import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
 
 @Composable
 fun LibraryScreen(
     onMediaClick: (MediaItem) -> Unit,
     onResumeClick: (WatchProgressEntity) -> Unit,
+    onPlayDownload: (PlaybackLaunchPayload) -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
@@ -295,6 +297,7 @@ fun LibraryScreen(
                         ) { _, item ->
                             DownloadCompactCard(
                                 item = item,
+                                onPlayInApp = { viewModel.playDownloadInApp(item, onPlayDownload) },
                                 onPlayExternally = { viewModel.playDownloadExternally(item) },
                                 onDelete = { viewModel.deleteDownload(item) },
                             )
@@ -318,6 +321,7 @@ fun LibraryScreen(
 @Composable
 private fun DownloadCompactCard(
     item: DownloadItemUi,
+    onPlayInApp: () -> Unit,
     onPlayExternally: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -348,6 +352,14 @@ private fun DownloadCompactCard(
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (item.status == DownloadStatus.SUCCESSFUL) {
+                    Modifier.clickable(onClick = onPlayInApp)
+                } else {
+                    Modifier
+                },
+            )
             .testTag("saved_download_card_${entity.downloadId}"),
     ) {
         Column(
@@ -443,22 +455,33 @@ private fun DownloadCompactCard(
             ) {
                 if (item.status == DownloadStatus.SUCCESSFUL) {
                     TextButton(
-                        onClick = onPlayExternally,
+                        onClick = onPlayInApp,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("saved_download_play_${entity.downloadId}"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
+                            imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = ApertureColors.AccentWhite,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Play in Player",
+                            text = "Play",
                             color = ApertureColors.AccentWhite,
                             style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    IconButton(
+                        onClick = onPlayExternally,
+                        modifier = Modifier.testTag("saved_download_external_${entity.downloadId}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = "Open in external player",
+                            tint = ApertureColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

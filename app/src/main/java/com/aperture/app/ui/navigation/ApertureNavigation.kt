@@ -133,6 +133,10 @@ fun ApertureNavHost(
                 LibraryScreen(
                     onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
                     onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
+                    onPlayDownload = { payload ->
+                        playbackSessionHolder.currentPayload = payload
+                        navController.navigate("player")
+                    },
                 )
             }
             composable(TopDestination.SETTINGS.route) {
