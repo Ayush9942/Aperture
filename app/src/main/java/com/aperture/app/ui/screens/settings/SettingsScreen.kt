@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,22 +9,32 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -52,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
+import com.aperture.app.R
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.theme.ApertureColors
@@ -66,6 +78,7 @@ fun SettingsScreen(
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
     val logContent by viewModel.logContent.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
 
     var showAddProviderDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -381,6 +394,73 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // Developer Info
+        item {
+            SettingsSection(title = "Developer") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Ayush Ranjan",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.TextPrimary,
+                        )
+                        Text(
+                            text = "Creator & Developer",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        DeveloperSocialCircle(
+                            iconRes = R.drawable.ic_social_telegram,
+                            contentDescription = "Open Telegram @ayush9942",
+                            label = "Telegram",
+                            handle = "@ayush9942",
+                            isAppLogo = false,
+                            containerColor = Color(0xFF229ED9),
+                            onClick = { runCatching { uriHandler.openUri("https://t.me/ayush9942") } },
+                            modifier = Modifier.testTag("dev_link_telegram"),
+                        )
+                        DeveloperSocialCircle(
+                            iconRes = R.drawable.ic_aperture_logo,
+                            contentDescription = "Open Updates Channel @Ayuuu_Release",
+                            label = "Updates",
+                            handle = "@Ayuuu_Release",
+                            isAppLogo = true,
+                            containerColor = ApertureColors.PureBlack,
+                            onClick = { runCatching { uriHandler.openUri("https://t.me/Ayuuu_Release") } },
+                            modifier = Modifier.testTag("dev_link_updates"),
+                        )
+                        DeveloperSocialCircle(
+                            iconRes = R.drawable.ic_social_github,
+                            contentDescription = "Open GitHub Ayush9942",
+                            label = "GitHub",
+                            handle = "Ayush9942",
+                            isAppLogo = false,
+                            containerColor = Color(0xFF24292F),
+                            onClick = { runCatching { uriHandler.openUri("https://github.com/Ayush9942") } },
+                            modifier = Modifier.testTag("dev_link_github"),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (showAddProviderDialog) {
@@ -564,4 +644,68 @@ private fun AddProviderDialog(
             }
         },
     )
+}
+
+@Composable
+private fun DeveloperSocialCircle(
+    iconRes: Int,
+    contentDescription: String,
+    label: String,
+    handle: String,
+    isAppLogo: Boolean,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .defaultMinSize(minWidth = 80.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(containerColor)
+                .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isAppLogo) {
+                Image(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = contentDescription,
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = ApertureColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = handle,
+                style = MaterialTheme.typography.labelSmall,
+                color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
