@@ -97,7 +97,7 @@ fun ApertureBrandMark(
             tint = Color.Unspecified,
             modifier = Modifier
                 .size(iconSize)
-                .clip(CircleShape),
+                .clip(RoundedCornerShape(percent = 24)),
         )
         if (showText) {
             Text(
