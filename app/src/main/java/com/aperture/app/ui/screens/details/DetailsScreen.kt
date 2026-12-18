@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +55,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -99,7 +103,17 @@ fun DetailsScreen(
     val libraryEntry by viewModel.libraryEntry.collectAsStateWithLifecycle()
     val latestProgress by viewModel.latestProgress.collectAsStateWithLifecycle()
     val episodeProgressList by viewModel.episodeProgressList.collectAsStateWithLifecycle()
+    val subjectDownloads by viewModel.subjectDownloads.collectAsStateWithLifecycle()
     val allowNsfw = LocalAllowNsfw.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.downloadMessage) {
+        val message = state.downloadMessage
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearDownloadMessage()
+        }
+    }
 
     var synopsisExpanded by remember { mutableStateOf(false) }
     var hasRedirectedToSearch by rememberSaveable(viewModel.subjectId, viewModel.detailPath) {
@@ -418,43 +432,76 @@ fun DetailsScreen(
                                 else -> "Play Now"
                             }
 
-                            Button(
-                                onClick = {
-                                    val targetS = resumeEntry?.takeIf { !it.completed && it.season > 0 }?.season
-                                        ?: state.selectedSeason
-                                    val targetE = resumeEntry?.takeIf { !it.completed && it.episode > 0 }?.episode
-                                        ?: state.selectedEpisode
-                                    viewModel.resolveAndPlay(
-                                        season = targetS,
-                                        episode = targetE,
-                                        openSheetOnly = false,
-                                        onReadyToPlay = onLaunchPlayer,
-                                    )
-                                },
-                                enabled = !state.isResolvingSources,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ApertureColors.AccentWhite,
-                                    contentColor = ApertureColors.PureBlack,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp),
+                            val targetSeason = resumeEntry?.takeIf { !it.completed && it.season > 0 }?.season
+                                ?: state.selectedSeason
+                            val targetEpisode = resumeEntry?.takeIf { !it.completed && it.episode > 0 }?.episode
+                                ?: state.selectedEpisode
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (state.isResolvingSources) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        color = ApertureColors.PureBlack,
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(playLabel, fontWeight = FontWeight.SemiBold)
+                                Button(
+                                    onClick = {
+                                        viewModel.resolveAndPlay(
+                                            season = targetSeason,
+                                            episode = targetEpisode,
+                                            openSheetOnly = false,
+                                            onReadyToPlay = onLaunchPlayer,
+                                        )
+                                    },
+                                    enabled = !state.isResolvingSources,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ApertureColors.AccentWhite,
+                                        contentColor = ApertureColors.PureBlack,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("details_play_button"),
+                                ) {
+                                    if (state.isResolvingSources) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = ApertureColors.PureBlack,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(playLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        viewModel.openDownloadSheet(
+                                            season = targetSeason,
+                                            episode = targetEpisode,
+                                        )
+                                    },
+                                    enabled = !state.isResolvingSources,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = ApertureColors.CharcoalElevated,
+                                    border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .testTag("details_download_button"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Download",
+                                            tint = ApertureColors.AccentWhite,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             }
 
@@ -938,8 +985,41 @@ fun DetailsScreen(
                         }
                     }
                 }
+                if (state.showDownloadSheet) {
+                    DownloadOptionsSheet(
+                        detail = detail,
+                        state = state,
+                        existingDownloads = subjectDownloads,
+                        onDismiss = viewModel::dismissDownloadSheet,
+                        onChangeSelection = { season, episode, dubId, audioLabel ->
+                            viewModel.loadDownloadSources(
+                                season = season,
+                                episode = episode,
+                                dubSubjectId = dubId,
+                                audioLabel = audioLabel,
+                            )
+                        },
+                        onConfirmDownload = { episodes, season, stream, audioLabel, subtitle ->
+                            viewModel.startDownloads(
+                                episodes = episodes,
+                                season = season,
+                                selectedStream = stream,
+                                audioLabel = audioLabel,
+                                selectedSubtitle = subtitle,
+                            )
+                        },
+                    )
+                }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp),
+        )
     }
 }
 

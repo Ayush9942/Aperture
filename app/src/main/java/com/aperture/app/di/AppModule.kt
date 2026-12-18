@@ -2,7 +2,10 @@ package com.aperture.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aperture.app.data.local.ApertureDatabase
+import com.aperture.app.data.local.DownloadDao
 import com.aperture.app.data.local.LibraryDao
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.RecentSearchDao
@@ -24,6 +27,35 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `downloads` (
+                    `downloadId` INTEGER NOT NULL,
+                    `subjectId` TEXT NOT NULL,
+                    `detailPath` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `posterUrl` TEXT NOT NULL,
+                    `backdropUrl` TEXT NOT NULL,
+                    `categoryValue` INTEGER NOT NULL,
+                    `season` INTEGER NOT NULL,
+                    `episode` INTEGER NOT NULL,
+                    `qualityLabel` TEXT NOT NULL,
+                    `audioLabel` TEXT NOT NULL,
+                    `subtitleLabel` TEXT NOT NULL,
+                    `subtitleDownloadId` INTEGER NOT NULL,
+                    `relativePath` TEXT NOT NULL,
+                    `fileName` TEXT NOT NULL,
+                    `sizeBytes` INTEGER NOT NULL,
+                    `createdAtMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`downloadId`)
+                )
+                """.trimIndent(),
+            )
+        }
+    }
 
     @Provides
     @Singleton
@@ -61,7 +93,10 @@ object AppModule {
             context,
             ApertureDatabase::class.java,
             "aperture.db",
-        ).fallbackToDestructiveMigration(true).build()
+        )
+            .addMigrations(MIGRATION_2_3)
+            .fallbackToDestructiveMigration(true)
+            .build()
 
     @Provides
     fun provideLibraryDao(db: ApertureDatabase): LibraryDao = db.libraryDao()
@@ -74,4 +109,7 @@ object AppModule {
 
     @Provides
     fun provideRecentSearchDao(db: ApertureDatabase): RecentSearchDao = db.recentSearchDao()
+
+    @Provides
+    fun provideDownloadDao(db: ApertureDatabase): DownloadDao = db.downloadDao()
 }

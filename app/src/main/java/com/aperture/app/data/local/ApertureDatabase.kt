@@ -59,6 +59,27 @@ data class RecentSearchEntity(
     val timestampMs: Long = System.currentTimeMillis(),
 )
 
+@Entity(tableName = "downloads")
+data class DownloadEntity(
+    @PrimaryKey val downloadId: Long,
+    val subjectId: String,
+    val detailPath: String = "",
+    val title: String,
+    val posterUrl: String,
+    val backdropUrl: String,
+    val categoryValue: Int,
+    val season: Int,
+    val episode: Int,
+    val qualityLabel: String,
+    val audioLabel: String = "",
+    val subtitleLabel: String = "",
+    val subtitleDownloadId: Long = -1L,
+    val relativePath: String,
+    val fileName: String,
+    val sizeBytes: Long = 0L,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
 @Dao
 interface LibraryDao {
     @Query("SELECT * FROM library_items WHERE inWatchlist = 1 ORDER BY addedAtMs DESC")
@@ -140,14 +161,30 @@ interface RecentSearchDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY createdAtMs DESC")
+    fun observeAll(): Flow<List<DownloadEntity>>
+
+    @Query("SELECT * FROM downloads WHERE subjectId = :subjectId ORDER BY season ASC, episode ASC")
+    fun observeForSubject(subjectId: String): Flow<List<DownloadEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: DownloadEntity)
+
+    @Query("DELETE FROM downloads WHERE downloadId = :downloadId")
+    suspend fun deleteById(downloadId: Long)
+}
+
 @Database(
     entities = [
         LibraryItemEntity::class,
         WatchProgressEntity::class,
         ProviderEntity::class,
         RecentSearchEntity::class,
+        DownloadEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class ApertureDatabase : RoomDatabase() {
@@ -155,4 +192,5 @@ abstract class ApertureDatabase : RoomDatabase() {
     abstract fun watchProgressDao(): WatchProgressDao
     abstract fun providerDao(): ProviderDao
     abstract fun recentSearchDao(): RecentSearchDao
+    abstract fun downloadDao(): DownloadDao
 }

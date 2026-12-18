@@ -2,6 +2,8 @@ package com.aperture.app.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.download.DownloadItemUi
+import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.UserPreferencesRepository
@@ -10,8 +12,10 @@ import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -22,12 +26,16 @@ import javax.inject.Inject
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
+    private val downloadManager: MediaDownloadManager,
     preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val allowNsfwFlow = preferencesRepository.preferences
         .map { it.allowNsfwContent }
         .distinctUntilChanged()
+
+    private val _downloadNotice = MutableStateFlow<String?>(null)
+    val downloadNotice: StateFlow<String?> = _downloadNotice.asStateFlow()
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         combine(libraryRepository.observeContinueWatching(), allowNsfwFlow) { list, allowNsfw ->
@@ -53,10 +61,34 @@ class LibraryViewModel @Inject constructor(
             if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafeMetadata(it.title, it.detailPath) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val downloads: StateFlow<List<DownloadItemUi>> =
+        combine(downloadManager.observeDownloads(), allowNsfwFlow) { list, allowNsfw ->
+            if (allowNsfw) list else list.filter {
+                ContentSafetyFilter.isSafeMetadata(it.entity.title, it.entity.detailPath)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun clearHistory() {
         viewModelScope.launch {
             libraryRepository.clearHistory()
         }
+    }
+
+    fun playDownloadExternally(item: DownloadItemUi) {
+        val opened = downloadManager.openWithExternalPlayer(item.entity)
+        if (!opened) {
+            _downloadNotice.value = "Could not find the file or a compatible video player app."
+        }
+    }
+
+    fun deleteDownload(item: DownloadItemUi) {
+        viewModelScope.launch {
+            downloadManager.removeDownload(item.entity)
+        }
+    }
+
+    fun clearDownloadNotice() {
+        _downloadNotice.value = null
     }
 
     private fun LibraryItemEntity.toMediaItem(): MediaItem = MediaItem(

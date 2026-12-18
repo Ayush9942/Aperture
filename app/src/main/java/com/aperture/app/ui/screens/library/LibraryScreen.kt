@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,19 +25,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.aperture.app.data.download.DownloadItemUi
+import com.aperture.app.data.download.DownloadStatus
+import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
@@ -72,16 +85,28 @@ fun LibraryScreen(
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val downloadNotice by viewModel.downloadNotice.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    val tabs = listOf("Continue", "Watchlist", "Favorites", "History")
+    LaunchedEffect(downloadNotice) {
+        val msg = downloadNotice
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearDownloadNotice()
+        }
+    }
+
+    val tabs = listOf("Continue", "Watchlist", "Favorites", "History", "Downloads")
     var selectedTab by remember { mutableIntStateOf(0) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ApertureColors.PureBlack)
             .statusBarsPadding(),
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,7 +276,221 @@ fun LibraryScreen(
                     }
                 }
             }
+            4 -> {
+                if (downloads.isEmpty()) {
+                    EmptyLibraryMessage(
+                        icon = Icons.Rounded.Download,
+                        message = "No downloads yet. Tap the download icon beside Play on any movie, series, or anime to save it to Downloads/Aperture/.",
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 260.dp),
+                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(
+                            items = downloads,
+                            key = { idx, item -> "download_${idx}_${item.entity.downloadId}" },
+                        ) { _, item ->
+                            DownloadCompactCard(
+                                item = item,
+                                onPlayExternally = { viewModel.playDownloadExternally(item) },
+                                onDelete = { viewModel.deleteDownload(item) },
+                            )
+                        }
+                    }
+                }
+            }
         }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 92.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadCompactCard(
+    item: DownloadItemUi,
+    onPlayExternally: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val allowNsfw = LocalAllowNsfw.current
+    val entity = item.entity
+    if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entity.title, entity.detailPath)) return
+
+    val statusText = when (item.status) {
+        DownloadStatus.PENDING -> "Queued…"
+        DownloadStatus.RUNNING -> {
+            val down = MediaDownloadManager.formatBytes(item.bytesDownloaded)
+            val total = MediaDownloadManager.formatBytes(item.totalBytes)
+            when {
+                down.isNotBlank() && total.isNotBlank() -> "${item.progressPercent}% • $down / $total"
+                item.progressPercent > 0 -> "Downloading ${item.progressPercent}%"
+                else -> "Downloading…"
+            }
+        }
+        DownloadStatus.PAUSED -> "Paused • ${item.progressPercent}%"
+        DownloadStatus.SUCCESSFUL -> {
+            val size = MediaDownloadManager.formatBytes(item.totalBytes)
+            if (size.isNotBlank()) "Ready • $size • Downloads/Aperture" else "Ready • Downloads/Aperture"
+        }
+        DownloadStatus.FAILED -> if (item.reason == -1) "File removed from Downloads" else "Download failed"
+    }
+
+    GlassPanel(
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("saved_download_card_${entity.downloadId}"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AsyncImage(
+                    model = entity.posterUrl,
+                    contentDescription = entity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 50.dp, height = 72.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ApertureColors.Charcoal),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = entity.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (entity.season > 0 && entity.episode > 0) {
+                            DownloadBadge("S${entity.season} E${entity.episode}")
+                        }
+                        if (entity.qualityLabel.isNotBlank()) {
+                            DownloadBadge(entity.qualityLabel)
+                        }
+                        if (entity.audioLabel.isNotBlank() && !entity.audioLabel.equals("Original", ignoreCase = true)) {
+                            DownloadBadge(entity.audioLabel)
+                        }
+                        if (entity.subtitleLabel.isNotBlank()) {
+                            DownloadBadge("CC: ${entity.subtitleLabel}")
+                        }
+                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when (item.status) {
+                            DownloadStatus.FAILED -> ApertureColors.ErrorRed
+                            DownloadStatus.SUCCESSFUL -> ApertureColors.TextSecondary
+                            else -> ApertureColors.TextTertiary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (item.isActive) {
+                if (item.totalBytes > 0L) {
+                    LinearProgressIndicator(
+                        progress = { (item.progressPercent / 100f).coerceIn(0f, 1f) },
+                        color = ApertureColors.AccentWhite,
+                        trackColor = ApertureColors.CharcoalElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = ApertureColors.AccentWhite,
+                        trackColor = ApertureColors.CharcoalElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (item.status == DownloadStatus.SUCCESSFUL) {
+                    TextButton(
+                        onClick = onPlayExternally,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("saved_download_play_${entity.downloadId}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Play in Player",
+                            color = ApertureColors.AccentWhite,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("saved_download_delete_${entity.downloadId}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = if (item.isActive) "Cancel download" else "Delete download",
+                        tint = ApertureColors.TextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = ApertureColors.CharcoalElevated,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = ApertureColors.TextSecondary,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 
