@@ -87,14 +87,6 @@ fun HomeScreen(
     val filterChips = remember(tabId) { viewModel.filterChipsForTab(tabId) }
     val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
         (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty())
-    val hasFeedData = uiState.feed != null
-    var postersReady by remember(tabId) { mutableStateOf(false) }
-    LaunchedEffect(hasFeedData) {
-        if (hasFeedData && !postersReady) {
-            kotlinx.coroutines.yield()
-            postersReady = true
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -316,7 +308,6 @@ fun HomeScreen(
                                         title = section.title,
                                         items = section.items,
                                         onItemClick = onMediaClick,
-                                        showPosters = postersReady,
                                     )
                                 }
                             } else if (uiState.isLoading) {

@@ -1,5 +1,6 @@
 package com.aperture.app.ui.screens.details
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +59,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -473,8 +473,8 @@ fun DetailsScreen(
                             val availableSeasonNums = remember(detail.seasons) {
                                 detail.seasons.map { it.seasonNumber }
                             }
+                            var isEpisodeSearchOpen by remember(detail.item.id) { mutableStateOf(false) }
                             var episodeSearchQuery by remember(detail.item.id) { mutableStateOf("") }
-                            var selectedRangeStart by remember(currentSeason.seasonNumber) { mutableIntStateOf(1) }
                             val keyboard = LocalSoftwareKeyboardController.current
 
                             val parsedSearch = remember(
@@ -501,14 +501,10 @@ fun DetailsScreen(
                             val displayedEpisodes = remember(
                                 episodeSearchQuery,
                                 parsedSearch,
-                                selectedRangeStart,
                                 epCount,
                             ) {
                                 if (episodeSearchQuery.isNotBlank()) {
                                     parsedSearch.filteredEpisodes
-                                } else if (epCount > 40) {
-                                    val end = (selectedRangeStart + 49).coerceAtMost(epCount)
-                                    (selectedRangeStart..end).toList()
                                 } else {
                                     (1..epCount).toList()
                                 }
@@ -534,7 +530,7 @@ fun DetailsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(start = 16.dp, end = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -543,10 +539,84 @@ fun DetailsScreen(
                                         style = MaterialTheme.typography.titleLarge,
                                         color = ApertureColors.TextPrimary,
                                     )
-                                    Text(
-                                        text = "$epCount ${if (epCount == 1) "episode" else "episodes"}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ApertureColors.TextTertiary,
+                                    if (epCount > 1 || detail.seasons.size > 1) {
+                                        IconButton(
+                                            onClick = {
+                                                isEpisodeSearchOpen = !isEpisodeSearchOpen
+                                                if (!isEpisodeSearchOpen) {
+                                                    episodeSearchQuery = ""
+                                                    keyboard?.hide()
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("episode_search_toggle_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isEpisodeSearchOpen) Icons.Rounded.Clear else Icons.Rounded.Search,
+                                                contentDescription = if (isEpisodeSearchOpen) "Close episode search" else "Search episodes",
+                                                tint = ApertureColors.TextSecondary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = isEpisodeSearchOpen) {
+                                    OutlinedTextField(
+                                        value = episodeSearchQuery,
+                                        onValueChange = { episodeSearchQuery = it },
+                                        placeholder = {
+                                            Text(
+                                                text = "Search episode (e.g. 145 or S1E145)",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = ApertureColors.TextTertiary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = ApertureColors.TextSecondary,
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (episodeSearchQuery.isNotEmpty()) {
+                                                IconButton(onClick = { episodeSearchQuery = "" }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Clear,
+                                                        contentDescription = "Clear episode search",
+                                                        tint = ApertureColors.TextSecondary,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                        keyboardActions = KeyboardActions(
+                                            onGo = {
+                                                val targetEp = parsedSearch.exactEpisode
+                                                    ?: parsedSearch.filteredEpisodes.firstOrNull()
+                                                if (targetEp != null) {
+                                                    launchEpisode(targetEp)
+                                                } else {
+                                                    keyboard?.hide()
+                                                }
+                                            },
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = ApertureColors.Charcoal,
+                                            unfocusedContainerColor = ApertureColors.Charcoal,
+                                            focusedBorderColor = ApertureColors.GlassBorder,
+                                            unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
+                                            focusedTextColor = ApertureColors.TextPrimary,
+                                            unfocusedTextColor = ApertureColors.TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .testTag("episode_search_input"),
                                     )
                                 }
 
@@ -570,131 +640,6 @@ fun DetailsScreen(
                                     }
                                 }
 
-                                // Episode Search & Jump Bar
-                                if (epCount > 1 || detail.seasons.size > 1) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedTextField(
-                                            value = episodeSearchQuery,
-                                            onValueChange = { episodeSearchQuery = it },
-                                            placeholder = {
-                                                Text(
-                                                    text = "Search episode (e.g. 145 or S1E145)",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = ApertureColors.TextTertiary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Search,
-                                                    contentDescription = "Search episodes",
-                                                    tint = ApertureColors.TextSecondary,
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                if (episodeSearchQuery.isNotEmpty()) {
-                                                    IconButton(onClick = { episodeSearchQuery = "" }) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Clear,
-                                                            contentDescription = "Clear episode search",
-                                                            tint = ApertureColors.TextSecondary,
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                            keyboardActions = KeyboardActions(
-                                                onGo = {
-                                                    val targetEp = parsedSearch.exactEpisode
-                                                        ?: parsedSearch.filteredEpisodes.firstOrNull()
-                                                    if (targetEp != null) {
-                                                        launchEpisode(targetEp)
-                                                    } else {
-                                                        keyboard?.hide()
-                                                    }
-                                                },
-                                            ),
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedContainerColor = ApertureColors.Charcoal,
-                                                unfocusedContainerColor = ApertureColors.Charcoal,
-                                                focusedBorderColor = ApertureColors.GlassBorder,
-                                                unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
-                                                focusedTextColor = ApertureColors.TextPrimary,
-                                                unfocusedTextColor = ApertureColors.TextPrimary,
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("episode_search_input"),
-                                        )
-
-                                        val exactEp = parsedSearch.exactEpisode
-                                        if (exactEp != null) {
-                                            Button(
-                                                onClick = { launchEpisode(exactEp) },
-                                                enabled = !state.isResolvingSources,
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = ApertureColors.AccentWhite,
-                                                    contentColor = ApertureColors.PureBlack,
-                                                ),
-                                                modifier = Modifier
-                                                    .height(52.dp)
-                                                    .testTag("episode_jump_play_button"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PlayArrow,
-                                                    contentDescription = "Play episode $exactEp",
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("EP $exactEp", fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Quick 50-episode range jump chips for long series & anime (e.g. Naruto / One Piece)
-                                if (epCount > 40 && episodeSearchQuery.isBlank()) {
-                                    val rangeStarts = remember(epCount) {
-                                        (1..epCount step 50).toList()
-                                    }
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        items(rangeStarts, key = { "range_$it" }) { start ->
-                                            val end = (start + 49).coerceAtMost(epCount)
-                                            val selected = selectedRangeStart == start
-                                            FilterChip(
-                                                selected = selected,
-                                                onClick = { selectedRangeStart = start },
-                                                label = { Text("$start–$end") },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = ApertureColors.CharcoalElevated,
-                                                    selectedLabelColor = ApertureColors.AccentWhite,
-                                                    containerColor = ApertureColors.Charcoal,
-                                                    labelColor = ApertureColors.TextTertiary,
-                                                ),
-                                                border = FilterChipDefaults.filterChipBorder(
-                                                    enabled = true,
-                                                    selected = selected,
-                                                    borderColor = if (selected) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
-                                                ),
-                                                modifier = Modifier.testTag("episode_range_chip_$start"),
-                                            )
-                                        }
-                                    }
-                                }
-
                                 if (displayedEpisodes.isEmpty()) {
                                     Text(
                                         text = "No episodes matching \"$episodeSearchQuery\" in Season ${currentSeason.seasonNumber} (1–$epCount).",
@@ -714,8 +659,7 @@ fun DetailsScreen(
                                             val epProgress = episodeProgressList.firstOrNull {
                                                 it.season == currentSeason.seasonNumber && it.episode == epNum
                                             }
-                                            val isSelected = state.selectedEpisode == epNum ||
-                                                parsedSearch.exactEpisode == epNum
+                                            val isSelected = state.selectedEpisode == epNum
                                             GlassPanel(
                                                 shape = RoundedCornerShape(14.dp),
                                                 backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else ApertureColors.Charcoal,
