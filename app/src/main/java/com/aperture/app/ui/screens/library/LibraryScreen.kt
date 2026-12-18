@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,15 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
@@ -40,8 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -88,7 +94,12 @@ fun LibraryScreen(
                 color = ApertureColors.TextPrimary,
             )
             if (selectedTab == 3 && history.isNotEmpty()) {
-                TextButton(onClick = viewModel::clearHistory) {
+                TextButton(
+                    onClick = viewModel::clearHistory,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("saved_clear_history_button"),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = null,
@@ -117,6 +128,7 @@ fun LibraryScreen(
                 Tab(
                     selected = selectedTab == index,
                     onClick = { selectedTab = index },
+                    modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
                     text = {
                         Text(
                             text = title,
@@ -130,17 +142,27 @@ fun LibraryScreen(
         when (selectedTab) {
             0 -> {
                 if (continueWatching.isEmpty()) {
-                    EmptyLibraryMessage("Nothing in progress yet. Start watching any title to resume here.")
+                    EmptyLibraryMessage(
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        message = "Nothing in progress yet. Start watching any title to resume here.",
+                    )
                 } else {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 168.dp),
                         contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(continueWatching, key = { it.key }) { entry ->
+                        itemsIndexed(
+                            items = continueWatching,
+                            key = { idx, entry -> "continue_${idx}_${entry.key}" },
+                        ) { _, entry ->
                             ContinueWatchingCard(
                                 entry = entry,
                                 onClick = { onResumeClick(entry) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("saved_continue_card_${entry.subjectId}"),
                             )
                         }
                     }
@@ -148,19 +170,27 @@ fun LibraryScreen(
             }
             1 -> {
                 if (watchlist.isEmpty()) {
-                    EmptyLibraryMessage("Your watchlist is empty. Save movies, shows, or anime to watch later.")
+                    EmptyLibraryMessage(
+                        icon = Icons.Rounded.BookmarkBorder,
+                        message = "Your watchlist is empty. Save movies, shows, or anime to watch later.",
+                    )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Adaptive(minSize = 112.dp),
                         contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(watchlist, key = { it.id }) { item ->
+                        itemsIndexed(
+                            items = watchlist,
+                            key = { idx, item -> "watchlist_${idx}_${item.id}" },
+                        ) { _, item ->
                             AperturePosterCard(
                                 item = item,
                                 onClick = { onMediaClick(item) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("saved_watchlist_card_${item.id}"),
                             )
                         }
                     }
@@ -168,19 +198,27 @@ fun LibraryScreen(
             }
             2 -> {
                 if (favorites.isEmpty()) {
-                    EmptyLibraryMessage("No favorites yet. Tap Favorite on any title to add it here.")
+                    EmptyLibraryMessage(
+                        icon = Icons.Rounded.FavoriteBorder,
+                        message = "No favorites yet. Tap Favorite on any title to add it here.",
+                    )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Adaptive(minSize = 112.dp),
                         contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(favorites, key = { it.id }) { item ->
+                        itemsIndexed(
+                            items = favorites,
+                            key = { idx, item -> "favorite_${idx}_${item.id}" },
+                        ) { _, item ->
                             AperturePosterCard(
                                 item = item,
                                 onClick = { onMediaClick(item) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("saved_favorite_card_${item.id}"),
                             )
                         }
                     }
@@ -188,67 +226,25 @@ fun LibraryScreen(
             }
             3 -> {
                 if (history.isEmpty()) {
-                    EmptyLibraryMessage("Your watch history is empty.")
+                    EmptyLibraryMessage(
+                        icon = Icons.Rounded.History,
+                        message = "Your watch history is empty.",
+                    )
                 } else {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 196.dp),
                         contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(history, key = { it.key }) { entry ->
-                            GlassPanel(
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onResumeClick(entry) },
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    AsyncImage(
-                                        model = entry.posterUrl,
-                                        contentDescription = entry.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(width = 56.dp, height = 80.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(ApertureColors.Charcoal),
-                                    )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = entry.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = ApertureColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (entry.season > 0 && entry.episode > 0) {
-                                            Text(
-                                                text = "Season ${entry.season} • Episode ${entry.episode}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = ApertureColors.TextSecondary,
-                                            )
-                                        }
-                                        Text(
-                                            text = if (entry.completed) "Completed" else "In Progress",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ApertureColors.TextTertiary,
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play",
-                                        tint = ApertureColors.TextSecondary,
-                                    )
-                                }
-                            }
+                        itemsIndexed(
+                            items = history,
+                            key = { idx, entry -> "history_${idx}_${entry.key}" },
+                        ) { _, entry ->
+                            HistoryCompactBox(
+                                entry = entry,
+                                onClick = { onResumeClick(entry) },
+                            )
                         }
                     }
                 }
@@ -258,17 +254,100 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun EmptyLibraryMessage(message: String) {
+private fun HistoryCompactBox(
+    entry: WatchProgressEntity,
+    onClick: () -> Unit,
+) {
+    GlassPanel(
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 76.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("saved_history_card_${entry.subjectId}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AsyncImage(
+                model = entry.posterUrl,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = 46.dp, height = 64.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(ApertureColors.Charcoal),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (entry.season > 0 && entry.episode > 0) {
+                    Text(
+                        text = "S${entry.season} • E${entry.episode}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (entry.completed) "Completed" else "In Progress",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Play ${entry.title}",
+                tint = ApertureColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibraryMessage(
+    icon: ImageVector,
+    message: String,
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = ApertureColors.TextSecondary,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ApertureColors.TextTertiary,
+                modifier = Modifier.size(40.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = ApertureColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
