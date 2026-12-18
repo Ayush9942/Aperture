@@ -65,8 +65,27 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            allowNsfwFlow.drop(1).collect {
+            allowNsfwFlow.drop(1).collect { allowed ->
                 filterCache.clear()
+                if (!allowed) {
+                    feedStates.values.forEach { stateFlow ->
+                        val cur = stateFlow.value
+                        val sanitizedFeed = cur.feed?.let { feed ->
+                            feed.copy(
+                                featuredBanners = feed.featuredBanners.filter { ContentSafetyFilter.isSafe(it) },
+                                sections = feed.sections.mapNotNull { sec ->
+                                    if (ContentSafetyFilter.isNsfwText(sec.title)) return@mapNotNull null
+                                    val safeItems = sec.items.filter { ContentSafetyFilter.isSafe(it) }
+                                    if (safeItems.isEmpty()) null else sec.copy(items = safeItems)
+                                },
+                            )
+                        }
+                        stateFlow.value = cur.copy(
+                            feed = sanitizedFeed,
+                            filteredItems = cur.filteredItems.filter { ContentSafetyFilter.isSafe(it) },
+                        )
+                    }
+                }
                 feedStates.keys.toList().forEach { tabId ->
                     loadTab(tabId, forceRefresh = true)
                 }
@@ -87,7 +106,7 @@ class HomeViewModel @Inject constructor(
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         combine(libraryRepository.observeContinueWatching(), allowNsfwFlow) { list, allowNsfw ->
-            if (allowNsfw) list else list.filter { !ContentSafetyFilter.isNsfwText(it.title) }
+            if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafeMetadata(it.title, it.detailPath) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val recentlyWatched: StateFlow<List<MediaItem>> =

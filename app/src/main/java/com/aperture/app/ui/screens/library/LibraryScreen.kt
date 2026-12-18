@@ -54,10 +54,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.theme.ApertureColors
 
 @Composable
@@ -258,6 +260,9 @@ private fun HistoryCompactBox(
     entry: WatchProgressEntity,
     onClick: () -> Unit,
 ) {
+    val allowNsfw = LocalAllowNsfw.current
+    if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entry.title, entry.detailPath)) return
+
     GlassPanel(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier

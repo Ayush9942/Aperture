@@ -22,6 +22,7 @@ import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.SearchPage
 import com.aperture.app.domain.model.SeasonInfo
+import com.aperture.app.domain.model.deduplicatedByName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -818,7 +819,7 @@ class MediaRepository @Inject constructor(
         fallbackTitle: String = "",
     ): Result<MediaDetail> = runCatching {
         val allowNsfw = isNsfwAllowed()
-        if (!allowNsfw && ContentSafetyFilter.isNsfwText(fallbackTitle)) {
+        if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(title = fallbackTitle, detailPath = detailPath)) {
             throw IllegalStateException("This title is blocked by content safety filters.")
         }
 
@@ -870,7 +871,7 @@ class MediaRepository @Inject constructor(
                     character = it.character,
                     avatarUrl = it.avatarUrl?.let(::normalizeMediaUrl),
                 )
-            },
+            }.deduplicatedByName(),
             dubs = subj.dubs.map {
                 DubTrack(
                     subjectId = it.subjectId,

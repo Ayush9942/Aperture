@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.navigation.ApertureNavHost
 import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import com.aperture.app.ui.navigation.PlaybackSessionHolder
@@ -91,7 +93,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    ApertureNavHost(playbackSessionHolder = playbackSessionHolder)
+                    CompositionLocalProvider(LocalAllowNsfw provides prefs.allowNsfwContent) {
+                        ApertureNavHost(playbackSessionHolder = playbackSessionHolder)
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@ import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +29,7 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val providerManager: PlaybackProviderManager,
     private val mediaRepository: MediaRepository,
+    private val libraryRepository: LibraryRepository,
     private val appLogger: AppLogger,
 ) : ViewModel() {
 
@@ -115,6 +117,26 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updatePreferredAudioLanguage(language)
     }
 
+    fun setDefaultAspectMode(mode: String) = viewModelScope.launch {
+        preferencesRepository.updateDefaultAspectMode(mode)
+    }
+
+    fun setSeekStepSeconds(seconds: Int) = viewModelScope.launch {
+        preferencesRepository.updateSeekStepSeconds(seconds)
+    }
+
+    fun setAutoEnterPip(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateAutoEnterPip(enabled)
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateKeepScreenOn(enabled)
+    }
+
+    fun setControlsAutoHideMs(delayMs: Long) = viewModelScope.launch {
+        preferencesRepository.updateControlsAutoHideMs(delayMs)
+    }
+
     fun setAutoPlayNext(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.updateAutoPlayNext(enabled)
     }
@@ -129,6 +151,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setSubtitleLanguage(lang: String) = viewModelScope.launch {
         preferencesRepository.updateSubtitleLanguage(lang)
+    }
+
+    fun setSubtitleFontSize(sizeSp: Float) = viewModelScope.launch {
+        preferencesRepository.updateSubtitleFontSize(sizeSp)
+    }
+
+    fun clearWatchHistory() = viewModelScope.launch {
+        libraryRepository.clearHistory()
+    }
+
+    fun clearSearchHistory() = viewModelScope.launch {
+        libraryRepository.clearSearchHistory()
     }
 
     fun setProviderEnabled(id: String, enabled: Boolean) = viewModelScope.launch {

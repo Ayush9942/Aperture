@@ -9,6 +9,7 @@ import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
@@ -155,6 +156,19 @@ class DetailsViewModel @Inject constructor(
             )
 
             val prefs = preferencesRepository.preferences.first()
+            if (!prefs.allowNsfwContent && (
+                    !ContentSafetyFilter.isSafe(detail) ||
+                        !ContentSafetyFilter.isSafeMetadata(fallbackTitle, detailPath)
+                    )
+            ) {
+                _uiState.value = _uiState.value.copy(
+                    isResolvingSources = false,
+                    showSourcesSheet = false,
+                    sourceError = "Playback blocked: NSFW / 18+ content is turned off in Settings.",
+                    error = "This title is blocked by content safety filters.",
+                )
+                return@launch
+            }
             val primarySlug = detail.item.detailPath.ifBlank { detailPath }
             var effectiveSubjectId = subjectId
             var effectiveSlug = primarySlug

@@ -31,7 +31,7 @@ class LibraryViewModel @Inject constructor(
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         combine(libraryRepository.observeContinueWatching(), allowNsfwFlow) { list, allowNsfw ->
-            if (allowNsfw) list else list.filter { !ContentSafetyFilter.isNsfwText(it.title) }
+            if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafeMetadata(it.title, it.detailPath) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchlist: StateFlow<List<MediaItem>> =
@@ -50,7 +50,7 @@ class LibraryViewModel @Inject constructor(
 
     val history: StateFlow<List<WatchProgressEntity>> =
         combine(libraryRepository.observeHistory(), allowNsfwFlow) { list, allowNsfw ->
-            if (allowNsfw) list else list.filter { !ContentSafetyFilter.isNsfwText(it.title) }
+            if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafeMetadata(it.title, it.detailPath) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun clearHistory() {

@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
@@ -76,6 +77,7 @@ import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
+import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.theme.ApertureColors
@@ -362,7 +364,12 @@ private fun FeaturedBannerPager(
     onItemClick: (MediaItem) -> Unit,
     onSearchClick: () -> Unit,
 ) {
-    val pagerState = rememberPagerState(pageCount = { banners.size })
+    val allowNsfw = LocalAllowNsfw.current
+    val safeBanners = remember(banners, allowNsfw) {
+        if (allowNsfw) banners else banners.filter { ContentSafetyFilter.isSafe(it) }
+    }
+    if (safeBanners.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { safeBanners.size })
 
     Box(
         modifier = Modifier
@@ -373,7 +380,7 @@ private fun FeaturedBannerPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            val item = banners[page]
+            val item = safeBanners[page]
             Box(
                 modifier = Modifier
                     .fillMaxSize()

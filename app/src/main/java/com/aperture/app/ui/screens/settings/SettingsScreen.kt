@@ -1,8 +1,10 @@
 package com.aperture.app.ui.screens.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,25 +19,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,6 +58,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -57,9 +70,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
@@ -82,56 +106,39 @@ fun SettingsScreen(
 
     var showAddProviderDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var showClearSearchesDialog by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
     var showQualityMenu by remember { mutableStateOf(false) }
     var showAudioLanguageMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showAspectMenu by remember { mutableStateOf(false) }
+    var showSeekStepMenu by remember { mutableStateOf(false) }
+    var showAutoHideMenu by remember { mutableStateOf(false) }
     var showSubtitleLanguageMenu by remember { mutableStateOf(false) }
+    var showSubtitleSizeMenu by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(ApertureColors.PureBlack)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 110.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 116.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = ApertureColors.TextPrimary,
-            )
-        }
-
-        // Appearance
-        item {
-            SettingsSection(title = "Appearance") {
-                SettingsToggleRow(
-                    title = "AMOLED Pure Black",
-                    subtitle = "Use #000000 background across all screens",
-                    checked = prefs.amoledBlackMode,
-                    onCheckedChange = viewModel::setAmoledBlack,
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.TextPrimary,
                 )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                SettingsToggleRow(
-                    title = "Liquid Glass Surfaces",
-                    subtitle = "Subtle translucent panels and hairline borders",
-                    checked = prefs.subtleBlurEnabled,
-                    onCheckedChange = viewModel::setSubtleBlur,
-                )
-            }
-        }
-
-        // Content & Safety
-        item {
-            SettingsSection(title = "Content & Safety") {
-                SettingsToggleRow(
-                    title = "Allow NSFW / 18+ Content",
-                    subtitle = "Show adult, erotic, ecchi, and 18+ movies, series, and anime",
-                    checked = prefs.allowNsfwContent,
-                    onCheckedChange = viewModel::setAllowNsfwContent,
-                    modifier = Modifier.testTag("settings_allow_nsfw_toggle"),
+                Text(
+                    text = statusBanner ?: "Customize playback, safety, subtitles, and storage",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                 )
             }
         }
@@ -139,89 +146,139 @@ fun SettingsScreen(
         // Playback Preferences
         item {
             SettingsSection(title = "Playback") {
-                Box {
-                    SettingsValueRow(
-                        title = "Preferred Quality",
-                        value = prefs.preferredQuality,
-                        onClick = { showQualityMenu = true },
-                        modifier = Modifier.testTag("settings_preferred_quality"),
-                    )
-                    DropdownMenu(
-                        expanded = showQualityMenu,
-                        onDismissRequest = { showQualityMenu = false },
-                        containerColor = ApertureColors.CharcoalElevated,
-                    ) {
-                        PlaybackPreferenceResolver.qualityOptions.forEach { q ->
-                            DropdownMenuItem(
-                                text = { Text(q, color = ApertureColors.TextPrimary) },
-                                onClick = {
-                                    showQualityMenu = false
-                                    viewModel.setPreferredQuality(q)
-                                },
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                Box {
-                    SettingsValueRow(
-                        title = "Preferred Audio Language",
-                        value = PlaybackPreferenceResolver.displayNameForAudio(prefs.preferredAudioLanguage),
-                        onClick = { showAudioLanguageMenu = true },
-                        modifier = Modifier.testTag("settings_preferred_audio_language"),
-                    )
-                    DropdownMenu(
-                        expanded = showAudioLanguageMenu,
-                        onDismissRequest = { showAudioLanguageMenu = false },
-                        containerColor = ApertureColors.CharcoalElevated,
-                    ) {
-                        PlaybackPreferenceResolver.audioLanguageOptions.forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(opt.label, color = ApertureColors.TextPrimary) },
-                                onClick = {
-                                    showAudioLanguageMenu = false
-                                    viewModel.setPreferredAudioLanguage(opt.code)
-                                },
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                Box {
-                    SettingsValueRow(
-                        title = "Default Playback Speed",
-                        value = "${prefs.defaultPlaybackSpeed}x",
-                        onClick = { showSpeedMenu = true },
-                    )
-                    DropdownMenu(
-                        expanded = showSpeedMenu,
-                        onDismissRequest = { showSpeedMenu = false },
-                        containerColor = ApertureColors.CharcoalElevated,
-                    ) {
-                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
-                            DropdownMenuItem(
-                                text = { Text("${spd}x", color = ApertureColors.TextPrimary) },
-                                onClick = {
-                                    showSpeedMenu = false
-                                    viewModel.setPlaybackSpeed(spd)
-                                },
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.HighQuality,
+                    title = "Preferred Quality",
+                    subtitle = "Default resolution when starting playback",
+                    value = prefs.preferredQuality,
+                    expanded = showQualityMenu,
+                    onOpen = { showQualityMenu = true },
+                    onDismiss = { showQualityMenu = false },
+                    options = PlaybackPreferenceResolver.qualityOptions,
+                    onSelect = { q ->
+                        showQualityMenu = false
+                        viewModel.setPreferredQuality(q)
+                    },
+                    modifier = Modifier.testTag("settings_preferred_quality"),
+                )
+                SettingsDivider()
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    title = "Preferred Audio Language",
+                    subtitle = "Auto-selected dub or track when available",
+                    value = PlaybackPreferenceResolver.displayNameForAudio(prefs.preferredAudioLanguage),
+                    expanded = showAudioLanguageMenu,
+                    onOpen = { showAudioLanguageMenu = true },
+                    onDismiss = { showAudioLanguageMenu = false },
+                    options = PlaybackPreferenceResolver.audioLanguageOptions.map { it.label },
+                    onSelect = { label ->
+                        showAudioLanguageMenu = false
+                        val code = PlaybackPreferenceResolver.audioLanguageOptions
+                            .firstOrNull { it.label == label }?.code ?: "en"
+                        viewModel.setPreferredAudioLanguage(code)
+                    },
+                    modifier = Modifier.testTag("settings_preferred_audio_language"),
+                )
+                SettingsDivider()
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.Speed,
+                    title = "Default Playback Speed",
+                    value = "${prefs.defaultPlaybackSpeed}x",
+                    expanded = showSpeedMenu,
+                    onOpen = { showSpeedMenu = true },
+                    onDismiss = { showSpeedMenu = false },
+                    options = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { "${it}x" },
+                    onSelect = { label ->
+                        showSpeedMenu = false
+                        label.removeSuffix("x").toFloatOrNull()?.let(viewModel::setPlaybackSpeed)
+                    },
+                    modifier = Modifier.testTag("settings_playback_speed"),
+                )
+                SettingsDivider()
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.AspectRatio,
+                    title = "Default Aspect Ratio",
+                    subtitle = "How videos fit the screen on launch",
+                    value = prefs.defaultAspectMode,
+                    expanded = showAspectMenu,
+                    onOpen = { showAspectMenu = true },
+                    onDismiss = { showAspectMenu = false },
+                    options = listOf("Fit", "Fill", "Zoom", "Stretch"),
+                    onSelect = { mode ->
+                        showAspectMenu = false
+                        viewModel.setDefaultAspectMode(mode)
+                    },
+                    modifier = Modifier.testTag("settings_default_aspect_mode"),
+                )
+                SettingsDivider()
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.FastForward,
+                    title = "Seek Step Duration",
+                    subtitle = "Used by double-tap, skip buttons, and PiP",
+                    value = "${prefs.seekStepSeconds}s",
+                    expanded = showSeekStepMenu,
+                    onOpen = { showSeekStepMenu = true },
+                    onDismiss = { showSeekStepMenu = false },
+                    options = listOf("5s", "10s", "15s", "30s"),
+                    onSelect = { label ->
+                        showSeekStepMenu = false
+                        label.removeSuffix("s").toIntOrNull()?.let(viewModel::setSeekStepSeconds)
+                    },
+                    modifier = Modifier.testTag("settings_seek_step"),
+                )
+                SettingsDivider()
+                val autoHideOptions = listOf(2000L to "2s", 3500L to "3.5s", 5000L to "5s", 8000L to "8s")
+                val currentAutoHideLabel = autoHideOptions.firstOrNull { it.first == prefs.controlsAutoHideMs }?.second ?: "3.5s"
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.Timer,
+                    title = "Auto-Hide Controls",
+                    subtitle = "Hide player overlay after inactivity",
+                    value = currentAutoHideLabel,
+                    expanded = showAutoHideMenu,
+                    onOpen = { showAutoHideMenu = true },
+                    onDismiss = { showAutoHideMenu = false },
+                    options = autoHideOptions.map { it.second },
+                    onSelect = { label ->
+                        showAutoHideMenu = false
+                        autoHideOptions.firstOrNull { it.second == label }?.first?.let(viewModel::setControlsAutoHideMs)
+                    },
+                    modifier = Modifier.testTag("settings_controls_auto_hide"),
+                )
+                SettingsDivider()
                 SettingsToggleRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = "Auto-Enter Picture-in-Picture",
+                    subtitle = "Minimize into a playable floating window when leaving",
+                    checked = prefs.autoEnterPip,
+                    onCheckedChange = viewModel::setAutoEnterPip,
+                    modifier = Modifier.testTag("settings_auto_enter_pip"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.WbSunny,
+                    title = "Keep Screen On",
+                    subtitle = "Prevent the display from sleeping while playing",
+                    checked = prefs.keepScreenOn,
+                    onCheckedChange = viewModel::setKeepScreenOn,
+                    modifier = Modifier.testTag("settings_keep_screen_on"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.PlayCircleOutline,
                     title = "Resume Playback",
                     subtitle = "Continue from your last saved timestamp",
                     checked = prefs.resumePlayback,
                     onCheckedChange = viewModel::setResumePlayback,
+                    modifier = Modifier.testTag("settings_resume_playback"),
                 )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+                SettingsDivider()
                 SettingsToggleRow(
+                    icon = Icons.Rounded.SkipNext,
                     title = "Auto-Play Next Episode",
                     subtitle = "Automatically advance in series and anime",
                     checked = prefs.autoPlayNextEpisode,
                     onCheckedChange = viewModel::setAutoPlayNext,
+                    modifier = Modifier.testTag("settings_autoplay_next"),
                 )
             }
         }
@@ -230,35 +287,113 @@ fun SettingsScreen(
         item {
             SettingsSection(title = "Subtitles") {
                 SettingsToggleRow(
+                    icon = Icons.Rounded.ClosedCaption,
                     title = "Enable Subtitles by Default",
-                    subtitle = "Auto-select matching caption track when available",
+                    subtitle = "Auto-select matching captions when available",
                     checked = prefs.subtitleEnabled,
                     onCheckedChange = viewModel::setSubtitleEnabled,
+                    modifier = Modifier.testTag("settings_subtitle_enabled"),
                 )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                Box {
-                    SettingsValueRow(
-                        title = "Preferred Subtitle Language",
-                        value = PlaybackPreferenceResolver.displayNameForSubtitle(prefs.subtitleLanguage),
-                        onClick = { showSubtitleLanguageMenu = true },
-                        modifier = Modifier.testTag("settings_subtitle_language"),
-                    )
-                    DropdownMenu(
-                        expanded = showSubtitleLanguageMenu,
-                        onDismissRequest = { showSubtitleLanguageMenu = false },
-                        containerColor = ApertureColors.CharcoalElevated,
-                    ) {
-                        PlaybackPreferenceResolver.subtitleLanguageOptions.forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(opt.label, color = ApertureColors.TextPrimary) },
-                                onClick = {
-                                    showSubtitleLanguageMenu = false
-                                    viewModel.setSubtitleLanguage(opt.code)
-                                },
-                            )
+                SettingsDivider()
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.Translate,
+                    title = "Preferred Subtitle Language",
+                    value = PlaybackPreferenceResolver.displayNameForSubtitle(prefs.subtitleLanguage),
+                    expanded = showSubtitleLanguageMenu,
+                    onOpen = { showSubtitleLanguageMenu = true },
+                    onDismiss = { showSubtitleLanguageMenu = false },
+                    options = PlaybackPreferenceResolver.subtitleLanguageOptions.map { it.label },
+                    onSelect = { label ->
+                        showSubtitleLanguageMenu = false
+                        val code = PlaybackPreferenceResolver.subtitleLanguageOptions
+                            .firstOrNull { it.label == label }?.code ?: "en"
+                        viewModel.setSubtitleLanguage(code)
+                    },
+                    modifier = Modifier.testTag("settings_subtitle_language"),
+                )
+                SettingsDivider()
+                val sizeOptions = listOf(14f, 16f, 18f, 22f, 26f, 30f)
+                SettingsDropdownRow(
+                    icon = Icons.Rounded.FormatSize,
+                    title = "Subtitle Text Size",
+                    value = "${prefs.subtitleFontSizeSp.toInt()}sp",
+                    expanded = showSubtitleSizeMenu,
+                    onOpen = { showSubtitleSizeMenu = true },
+                    onDismiss = { showSubtitleSizeMenu = false },
+                    options = sizeOptions.map { "${it.toInt()}sp" },
+                    onSelect = { label ->
+                        showSubtitleSizeMenu = false
+                        label.removeSuffix("sp").toFloatOrNull()?.let(viewModel::setSubtitleFontSize)
+                    },
+                    modifier = Modifier.testTag("settings_subtitle_size"),
+                )
+            }
+        }
+
+        // Content & Safety
+        item {
+            SettingsSection(title = "Content & Safety") {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Shield,
+                    title = "Allow NSFW / 18+ Content",
+                    subtitle = "When off, adult posters, search results, and playback are blocked",
+                    checked = prefs.allowNsfwContent,
+                    onCheckedChange = { enabled ->
+                        viewModel.setAllowNsfwContent(enabled)
+                        statusBanner = if (enabled) {
+                            "NSFW / 18+ content enabled"
+                        } else {
+                            "Strict safety active — NSFW posters & playback blocked"
                         }
-                    }
-                }
+                    },
+                    modifier = Modifier.testTag("settings_allow_nsfw_toggle"),
+                )
+            }
+        }
+
+        // Storage & Data
+        item {
+            SettingsSection(title = "Storage & Data") {
+                SettingsValueRow(
+                    icon = Icons.Rounded.Storage,
+                    title = "Cached Images & Metadata",
+                    subtitle = "Tap to recalculate size",
+                    value = cacheSize,
+                    onClick = viewModel::refreshCacheSize,
+                    modifier = Modifier.testTag("settings_cache_size"),
+                )
+                SettingsDivider()
+                SettingsValueRow(
+                    icon = Icons.Rounded.CleaningServices,
+                    title = "Clear Cache",
+                    subtitle = "Remove cached posters and feed metadata",
+                    value = "Clear",
+                    onClick = {
+                        viewModel.clearAllCaches()
+                        statusBanner = "Cache cleared"
+                    },
+                    modifier = Modifier.testTag("settings_clear_cache"),
+                )
+                SettingsDivider()
+                SettingsValueRow(
+                    icon = Icons.Rounded.History,
+                    title = "Clear Watch History",
+                    subtitle = "Reset Continue Watching and watched progress",
+                    value = "Reset",
+                    valueColor = ApertureColors.ErrorRed,
+                    onClick = { showClearHistoryDialog = true },
+                    modifier = Modifier.testTag("settings_clear_history"),
+                )
+                SettingsDivider()
+                SettingsValueRow(
+                    icon = Icons.Rounded.SearchOff,
+                    title = "Clear Recent Searches",
+                    subtitle = "Remove saved search terms",
+                    value = "Reset",
+                    valueColor = ApertureColors.ErrorRed,
+                    onClick = { showClearSearchesDialog = true },
+                    modifier = Modifier.testTag("settings_clear_searches"),
+                )
             }
         }
 
@@ -272,32 +407,41 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Playback Providers",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
-                    TextButton(onClick = { showAddProviderDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = ApertureColors.AccentWhite)
-                        Text("Add Provider", color = ApertureColors.AccentWhite)
+                    TextButton(
+                        onClick = { showAddProviderDialog = true },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("Add", color = ApertureColors.AccentWhite)
                     }
                 }
 
-                GlassPanel(shape = RoundedCornerShape(16.dp)) {
+                GlassPanel(shape = RoundedCornerShape(18.dp)) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         providers.forEachIndexed { idx, provider ->
-                            if (idx > 0) {
-                                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                            }
+                            if (idx > 0) SettingsDivider()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                SettingsLeadingIcon(Icons.Rounded.Dns)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = provider.name,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = ApertureColors.TextPrimary,
                                     )
                                     Text(
@@ -305,6 +449,7 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ApertureColors.TextTertiary,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -312,7 +457,7 @@ fun SettingsScreen(
                                         IconButton(onClick = { viewModel.removeProvider(provider.id) }) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Remove",
+                                                contentDescription = "Remove provider",
                                                 tint = ApertureColors.TextTertiary,
                                             )
                                         }
@@ -333,65 +478,33 @@ fun SettingsScreen(
             }
         }
 
-        // Cache & Storage
+        // Diagnostics & Logs
         item {
-            SettingsSection(title = "Cache & Storage") {
+            SettingsSection(title = "Diagnostics") {
                 SettingsValueRow(
-                    title = "Cached Images & Metadata",
-                    value = cacheSize,
-                    onClick = viewModel::refreshCacheSize,
-                )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                SettingsValueRow(
-                    title = "Clear Cache",
-                    value = "Free space",
-                    onClick = viewModel::clearAllCaches,
-                )
-            }
-        }
-
-        // App Logs & Crash Diagnostics
-        item {
-            SettingsSection(title = "Diagnostics & Logs") {
-                SettingsValueRow(
+                    icon = Icons.Rounded.BugReport,
                     title = "App & Crash Logs",
+                    subtitle = "Inspect or copy recent runtime logs",
                     value = logSize,
                     onClick = {
                         viewModel.refreshLogs()
                         showLogsDialog = true
                     },
-                )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                SettingsValueRow(
-                    title = "Clear Logs",
-                    value = "Reset",
-                    onClick = viewModel::clearLogs,
+                    modifier = Modifier.testTag("settings_view_logs"),
                 )
             }
         }
 
         // About Aperture
         item {
-            SettingsSection(title = "About Aperture") {
+            SettingsSection(title = "About") {
                 SettingsValueRow(
-                    title = "Version",
-                    value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    icon = Icons.Rounded.Info,
+                    title = "Aperture",
+                    subtitle = "Android Media Platform",
+                    value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     onClick = {},
                 )
-                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Aperture — Android Media Platform",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ApertureColors.TextPrimary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "All-in-one entertainment platform for discovering, organizing, and streaming movies, TV shows, and anime.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ApertureColors.TextSecondary,
-                    )
-                }
             }
         }
 
@@ -463,6 +576,62 @@ fun SettingsScreen(
         }
     }
 
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Clear watch history?", color = ApertureColors.TextPrimary) },
+            text = {
+                Text(
+                    "This removes all saved timestamps and Continue Watching items from this device.",
+                    color = ApertureColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearHistoryDialog = false
+                    viewModel.clearWatchHistory()
+                    statusBanner = "Watch history cleared"
+                }) {
+                    Text("Clear", color = ApertureColors.ErrorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Cancel", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showClearSearchesDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearSearchesDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Clear recent searches?", color = ApertureColors.TextPrimary) },
+            text = {
+                Text(
+                    "This removes all saved search suggestions from the Search tab.",
+                    color = ApertureColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearSearchesDialog = false
+                    viewModel.clearSearchHistory()
+                    statusBanner = "Recent searches cleared"
+                }) {
+                    Text("Clear", color = ApertureColors.ErrorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearSearchesDialog = false }) {
+                    Text("Cancel", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
     if (showAddProviderDialog) {
         AddProviderDialog(
             onDismiss = { showAddProviderDialog = false },
@@ -500,15 +669,14 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(logContent))
+                    statusBanner = "Logs copied to clipboard"
                 }) {
                     Text("Copy", color = ApertureColors.AccentWhite)
                 }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = {
-                        viewModel.clearLogs()
-                    }) {
+                    TextButton(onClick = { viewModel.clearLogs() }) {
                         Text("Clear", color = ApertureColors.ErrorRed)
                     }
                     TextButton(onClick = { showLogsDialog = false }) {
@@ -528,10 +696,12 @@ private fun SettingsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
             color = ApertureColors.TextSecondary,
+            modifier = Modifier.padding(start = 4.dp),
         )
-        GlassPanel(shape = RoundedCornerShape(16.dp)) {
+        GlassPanel(shape = RoundedCornerShape(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
             }
@@ -540,7 +710,35 @@ private fun SettingsSection(
 }
 
 @Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        color = ApertureColors.GlassBorderSubtle,
+        modifier = Modifier.padding(start = 60.dp),
+    )
+}
+
+@Composable
+private fun SettingsLeadingIcon(icon: ImageVector) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(ApertureColors.CharcoalElevated)
+            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ApertureColors.TextPrimary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
 private fun SettingsToggleRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -550,14 +748,16 @@ private fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 60.dp)
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = ApertureColors.TextPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextTertiary)
+        SettingsLeadingIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
         }
         Switch(
             checked = checked,
@@ -572,21 +772,84 @@ private fun SettingsToggleRow(
 
 @Composable
 private fun SettingsValueRow(
+    icon: ImageVector,
     title: String,
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    valueColor: Color = ApertureColors.TextSecondary,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = ApertureColors.TextPrimary)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextSecondary)
+        SettingsLeadingIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = ApertureColors.CharcoalElevated,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                color = valueColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsDropdownRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        SettingsValueRow(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
+            value = value,
+            onClick = onOpen,
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            containerColor = ApertureColors.CharcoalElevated,
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option,
+                            color = if (option == value) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                            fontWeight = if (option == value) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = { onSelect(option) },
+                )
+            }
+        }
     }
 }
 

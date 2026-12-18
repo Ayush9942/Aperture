@@ -7,6 +7,7 @@ import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.SubtitleTrack
@@ -173,6 +174,9 @@ class PlayerViewModel @Inject constructor(
             _isSwitchingEpisode.value = true
             runCatching {
                 val prefs = preferencesRepository.preferences.first()
+                if (!prefs.allowNsfwContent && !ContentSafetyFilter.isSafeMetadata(current.title, current.detailPath)) {
+                    throw IllegalStateException("Playback blocked: NSFW / 18+ content is turned off in Settings.")
+                }
                 val results = providerManager.resolveAll(
                     subjectId = current.subjectId,
                     detailPath = current.detailPath,
@@ -220,6 +224,9 @@ class PlayerViewModel @Inject constructor(
             _isSwitchingDub.value = true
             runCatching {
                 val prefs = preferencesRepository.preferences.first()
+                if (!prefs.allowNsfwContent && !ContentSafetyFilter.isSafeMetadata(current.title, current.detailPath)) {
+                    throw IllegalStateException("Playback blocked: NSFW / 18+ content is turned off in Settings.")
+                }
                 val dubDetail = mediaRepository.getDetails(
                     subjectId = dub.subjectId,
                     fallbackTitle = current.title,

@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +60,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
+
+val LocalAllowNsfw = compositionLocalOf { false }
 
 @Composable
 fun GlassPanel(
@@ -118,6 +122,9 @@ fun AperturePosterCard(
     width: Dp = 128.dp,
 ) {
     val context = LocalContext.current
+    val allowNsfw = LocalAllowNsfw.current
+    val isBlocked = !allowNsfw && !ContentSafetyFilter.isSafe(item)
+    if (isBlocked) return
     Column(
         modifier = modifier
             .width(width)
@@ -223,6 +230,9 @@ fun ContinueWatchingCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val allowNsfw = LocalAllowNsfw.current
+    if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entry.title, entry.detailPath)) return
+
     val progress = if (entry.durationMs > 0) {
         (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f

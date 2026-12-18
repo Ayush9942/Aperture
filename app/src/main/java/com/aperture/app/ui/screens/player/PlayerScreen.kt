@@ -1,10 +1,16 @@
 package com.aperture.app.ui.screens.player
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon as AndroidIcon
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -65,6 +71,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -87,6 +94,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import com.aperture.app.R
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -94,6 +103,13 @@ import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private const val ACTION_PIP_CONTROL = "com.aperture.app.ACTION_PIP_CONTROL"
+private const val EXTRA_PIP_COMMAND = "pip_command"
+private const val PIP_CMD_PLAY = 1
+private const val PIP_CMD_PAUSE = 2
+private const val PIP_CMD_REWIND = 3
+private const val PIP_CMD_FORWARD = 4
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -131,9 +147,14 @@ fun PlayerScreen(
     var hasUserOverriddenQuality by remember { mutableStateOf(false) }
     var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
     var hasUserOverriddenSubtitle by remember { mutableStateOf(false) }
+    var hasUserOverriddenAspect by remember { mutableStateOf(false) }
     var autoAppliedAudioForUrl by remember { mutableStateOf<String?>(null) }
     var autoAppliedSubForUrl by remember { mutableStateOf<String?>(null) }
     var autoAppliedAbrForUrl by remember { mutableStateOf<String?>(null) }
+
+    val isPlaybackBlocked = !prefs.allowNsfwContent &&
+        !ContentSafetyFilter.isSafeMetadata(activePayload.title, activePayload.detailPath)
+    val seekStepMs = (prefs.seekStepSeconds.coerceIn(5, 60)) * 1000L
 
     // Pending seek position preserved across quality/dub/fallback-subtitle switches
     var pendingSeekMs by remember { mutableLongStateOf(-1L) }
@@ -158,7 +179,13 @@ fun PlayerScreen(
     var horizontalSeekOffsetMs by remember { mutableLongStateOf(0L) }
 
     var playbackSpeed by remember { mutableFloatStateOf(prefs.defaultPlaybackSpeed) }
-    var aspectMode by remember { mutableStateOf(PlayerAspectMode.FIT) }
+    var aspectMode by remember {
+        mutableStateOf(
+            PlayerAspectMode.entries.firstOrNull {
+                it.label.equals(prefs.defaultAspectMode, ignoreCase = true)
+            } ?: PlayerAspectMode.FIT
+        )
+    }
     var isLandscape by remember { mutableStateOf(true) }
 
     var videoWidth by remember { mutableIntStateOf(0) }
@@ -248,6 +275,14 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(prefs.defaultAspectMode) {
+        if (!hasUserOverriddenAspect) {
+            aspectMode = PlayerAspectMode.entries.firstOrNull {
+                it.label.equals(prefs.defaultAspectMode, ignoreCase = true)
+            } ?: PlayerAspectMode.FIT
+        }
+    }
+
     LaunchedEffect(prefs.subtitleFontSizeSp) {
         subtitleFontSizeSp = prefs.subtitleFontSizeSp
     }
@@ -318,8 +353,19 @@ fun PlayerScreen(
         }
     }
 
-    // Keep screen awake whenever video is actively playing or buffering
-    val shouldKeepScreenOn = (isPlaying || isBuffering) && playbackError == null
+    // Immediately halt and clear player if NSFW safety blocks playback
+    LaunchedEffect(isPlaybackBlocked) {
+        if (isPlaybackBlocked) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            isPlaying = false
+            isBuffering = false
+            playbackError = "Playback blocked: NSFW / 18+ content is turned off in Settings."
+        }
+    }
+
+    // Keep screen awake whenever video is actively playing or buffering (if enabled in Settings)
+    val shouldKeepScreenOn = prefs.keepScreenOn && (isPlaying || isBuffering) && playbackError == null && !isPlaybackBlocked
     DisposableEffect(activity, shouldKeepScreenOn) {
         val window = activity?.window
         if (shouldKeepScreenOn) {
@@ -332,33 +378,84 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-enter PiP on Android 12+ when playing
-    DisposableEffect(activity, isPlaying, videoWidth, videoHeight, pipSupported) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activity != null && pipSupported) {
-            val ratio = computeValidPipRational(videoWidth, videoHeight)
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(ratio)
-                .setAutoEnterEnabled(isPlaying)
-                .build()
+    // BroadcastReceiver for interactive Picture-in-Picture RemoteAction buttons
+    DisposableEffect(context, exoPlayer, seekStepMs, isPlaybackBlocked) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action != ACTION_PIP_CONTROL || isPlaybackBlocked) return
+                when (intent.getIntExtra(EXTRA_PIP_COMMAND, 0)) {
+                    PIP_CMD_PLAY -> {
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                        isPlaying = true
+                    }
+                    PIP_CMD_PAUSE -> {
+                        exoPlayer.playWhenReady = false
+                        exoPlayer.pause()
+                        isPlaying = false
+                    }
+                    PIP_CMD_REWIND -> {
+                        val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
+                        exoPlayer.seekTo(target)
+                        currentPosMs = target
+                    }
+                    PIP_CMD_FORWARD -> {
+                        val maxDur = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                        val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(maxDur)
+                        exoPlayer.seekTo(target)
+                        currentPosMs = target
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    // Keep PiP actions (Play/Pause/Seek) and auto-enter synced whenever playback state changes
+    LaunchedEffect(activity, isPlaying, videoWidth, videoHeight, pipSupported, prefs.autoEnterPip, prefs.seekStepSeconds, isPlaybackBlocked) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null && pipSupported) {
+            val params = buildPipParams(
+                context = context,
+                width = videoWidth,
+                height = videoHeight,
+                isPlaying = isPlaying,
+                seekStepSeconds = prefs.seekStepSeconds,
+                autoEnterEnabled = prefs.autoEnterPip && isPlaying && !isPlaybackBlocked,
+            )
             runCatching { activity.setPictureInPictureParams(params) }
         }
+    }
+
+    DisposableEffect(activity, pipSupported) {
         onDispose {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activity != null && pipSupported) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null && pipSupported) {
                 runCatching {
-                    activity.setPictureInPictureParams(
-                        PictureInPictureParams.Builder()
-                            .setAutoEnterEnabled(false)
-                            .build()
-                    )
+                    val builder = PictureInPictureParams.Builder().setActions(emptyList())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        builder.setAutoEnterEnabled(false)
+                    }
+                    activity.setPictureInPictureParams(builder.build())
                 }
             }
         }
     }
 
-    // Lifecycle ON_PAUSE handling (keep playing if entering PiP)
-    DisposableEffect(lifecycleOwner, exoPlayer, inPipMode) {
+    // Lifecycle ON_PAUSE handling (keep playing if entering or currently inside PiP)
+    DisposableEffect(lifecycleOwner, exoPlayer, inPipMode, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && !inPipMode) {
+            val currentlyInPip = inPipMode || (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                    activity?.isInPictureInPictureMode == true
+                )
+            if (event == Lifecycle.Event.ON_PAUSE && !currentlyInPip) {
                 viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
                 exoPlayer.pause()
             }
@@ -436,7 +533,15 @@ fun PlayerScreen(
 
     // Prepare ExoPlayer once resume position is loaded or when stream / fallback subtitle changes
     val fallbackSubUrl = if (useExoFallbackSubtitle && selectedEmbeddedSubTrack == null) activeSidecarTrack?.url else null
-    LaunchedEffect(currentStream?.url, fallbackSubUrl, resumeLoaded) {
+    LaunchedEffect(currentStream?.url, fallbackSubUrl, resumeLoaded, isPlaybackBlocked) {
+        if (isPlaybackBlocked) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            isPlaying = false
+            isBuffering = false
+            playbackError = "Playback blocked: NSFW / 18+ content is turned off in Settings."
+            return@LaunchedEffect
+        }
         if (!resumeLoaded) return@LaunchedEffect
         val stream = currentStream ?: return@LaunchedEffect
         playbackError = null
@@ -724,9 +829,9 @@ fun PlayerScreen(
 
     // Auto-hide controls after inactivity
     val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet
-    LaunchedEffect(controlsVisible, isPlaying, anySheetOpen, isLocked, isScrubbing) {
+    LaunchedEffect(controlsVisible, isPlaying, anySheetOpen, isLocked, isScrubbing, prefs.controlsAutoHideMs) {
         if (controlsVisible && isPlaying && !anySheetOpen && !isLocked && !isScrubbing) {
-            delay(3500L)
+            delay(prefs.controlsAutoHideMs.coerceIn(1500L, 10_000L))
             controlsVisible = false
         }
     }
@@ -871,14 +976,15 @@ fun PlayerScreen(
                         val current = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
                         val target = if (isLeft) {
-                            (current - 10_000L).coerceAtLeast(0L)
+                            (current - seekStepMs).coerceAtLeast(0L)
                         } else {
-                            (current + 10_000L).coerceAtMost(maxDur)
+                            (current + seekStepMs).coerceAtMost(maxDur)
                         }
                         exoPlayer.seekTo(target)
                         currentPosMs = target
                         val prev = doubleTapFeedback
-                        val nextSec = if (prev != null && prev.first == isLeft) prev.second + 10 else 10
+                        val stepSec = prefs.seekStepSeconds.coerceIn(5, 60)
+                        val nextSec = if (prev != null && prev.first == isLeft) prev.second + stepSec else stepSec
                         doubleTapFeedback = isLeft to nextSec
                     },
                 )
@@ -1047,7 +1153,7 @@ fun PlayerScreen(
             )
         }
 
-        // Error overlay
+        // Error / Safety Block overlay
         if (playbackError != null) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
@@ -1061,7 +1167,7 @@ fun PlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Playback Error",
+                        text = if (isPlaybackBlocked) "Content Blocked" else "Playback Error",
                         style = MaterialTheme.typography.titleLarge,
                         color = ApertureColors.TextPrimary,
                     )
@@ -1070,20 +1176,32 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = ApertureColors.TextSecondary,
                     )
-                    Button(
-                        onClick = {
-                            playbackError = null
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black,
-                        ),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Retry")
+                    if (isPlaybackBlocked) {
+                        Button(
+                            onClick = onBack,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                        ) {
+                            Text("Go Back")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                playbackError = null
+                                exoPlayer.prepare()
+                                exoPlayer.playWhenReady = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Retry")
+                        }
                     }
                 }
             }
@@ -1203,16 +1321,17 @@ fun PlayerScreen(
                     hasNextEpisode = hasNextEpisode,
                     onPrevEpisode = { triggerEpisodeSwitch(activePayload.episode - 1) },
                     onRewind10 = {
-                        val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                        val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
                         exoPlayer.seekTo(target)
                         currentPosMs = target
                     },
                     onPlayPause = {
+                        if (isPlaybackBlocked) return@PlayerCenterControls
                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                     },
                     onForward10 = {
                         val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-                        val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
+                        val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(maxDur)
                         exoPlayer.seekTo(target)
                         currentPosMs = target
                     },
@@ -1246,6 +1365,7 @@ fun PlayerScreen(
                         showUnlockControls = true
                     },
                     onAspectClick = {
+                        hasUserOverriddenAspect = true
                         val entries = PlayerAspectMode.entries
                         val next = entries[(aspectMode.ordinal + 1) % entries.size]
                         aspectMode = next
@@ -1253,11 +1373,15 @@ fun PlayerScreen(
                     },
                     onOrientationClick = { isLandscape = !isLandscape },
                     onPipClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
-                            val ratio = computeValidPipRational(videoWidth, videoHeight)
-                            val params = PictureInPictureParams.Builder()
-                                .setAspectRatio(ratio)
-                                .build()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null && !isPlaybackBlocked) {
+                            val params = buildPipParams(
+                                context = context,
+                                width = videoWidth,
+                                height = videoHeight,
+                                isPlaying = isPlaying,
+                                seekStepSeconds = prefs.seekStepSeconds,
+                                autoEnterEnabled = prefs.autoEnterPip && isPlaying && !isPlaybackBlocked,
+                            )
                             activity.enterPictureInPictureMode(params)
                         }
                     },
@@ -1446,6 +1570,7 @@ fun PlayerScreen(
                 applyQualityOption(opt)
             },
             onSelectAspectMode = { mode ->
+                hasUserOverriddenAspect = true
                 aspectMode = mode
                 toastMessage = "Aspect: ${mode.label}"
             },
@@ -1455,11 +1580,15 @@ fun PlayerScreen(
                 toastMessage = if (opt == SleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${opt.label}"
             },
             onEnterPip = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
-                    val ratio = computeValidPipRational(videoWidth, videoHeight)
-                    val params = PictureInPictureParams.Builder()
-                        .setAspectRatio(ratio)
-                        .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null && !isPlaybackBlocked) {
+                    val params = buildPipParams(
+                        context = context,
+                        width = videoWidth,
+                        height = videoHeight,
+                        isPlaying = isPlaying,
+                        seekStepSeconds = prefs.seekStepSeconds,
+                        autoEnterEnabled = prefs.autoEnterPip && isPlaying && !isPlaybackBlocked,
+                    )
                     activity.enterPictureInPictureMode(params)
                 }
             },
@@ -1484,3 +1613,63 @@ private fun computeValidPipRational(width: Int, height: Int): Rational {
         else -> Rational(width, height)
     }
 }
+
+private fun buildPipPendingIntent(context: Context, requestCode: Int, command: Int): PendingIntent {
+    val intent = Intent(ACTION_PIP_CONTROL)
+        .setPackage(context.packageName)
+        .putExtra(EXTRA_PIP_COMMAND, command)
+    return PendingIntent.getBroadcast(
+        context,
+        requestCode,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+private fun buildPipParams(
+    context: Context,
+    width: Int,
+    height: Int,
+    isPlaying: Boolean,
+    seekStepSeconds: Int,
+    autoEnterEnabled: Boolean,
+): PictureInPictureParams {
+    val stepLabel = seekStepSeconds.coerceIn(5, 60)
+    val rewindAction = RemoteAction(
+        AndroidIcon.createWithResource(context, R.drawable.ic_pip_rewind),
+        "Rewind ${stepLabel}s",
+        "Rewind ${stepLabel} seconds",
+        buildPipPendingIntent(context, PIP_CMD_REWIND, PIP_CMD_REWIND),
+    )
+    val playPauseAction = if (isPlaying) {
+        RemoteAction(
+            AndroidIcon.createWithResource(context, R.drawable.ic_pip_pause),
+            "Pause",
+            "Pause video",
+            buildPipPendingIntent(context, PIP_CMD_PAUSE, PIP_CMD_PAUSE),
+        )
+    } else {
+        RemoteAction(
+            AndroidIcon.createWithResource(context, R.drawable.ic_pip_play),
+            "Play",
+            "Play video",
+            buildPipPendingIntent(context, PIP_CMD_PLAY, PIP_CMD_PLAY),
+        )
+    }
+    val forwardAction = RemoteAction(
+        AndroidIcon.createWithResource(context, R.drawable.ic_pip_forward),
+        "Forward ${stepLabel}s",
+        "Forward ${stepLabel} seconds",
+        buildPipPendingIntent(context, PIP_CMD_FORWARD, PIP_CMD_FORWARD),
+    )
+    val builder = PictureInPictureParams.Builder()
+        .setAspectRatio(computeValidPipRational(width, height))
+        .setActions(listOf(rewindAction, playPauseAction, forwardAction))
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        builder.setAutoEnterEnabled(autoEnterEnabled)
+        builder.setSeamlessResizeEnabled(true)
+    }
+    return builder.build()
+}
+

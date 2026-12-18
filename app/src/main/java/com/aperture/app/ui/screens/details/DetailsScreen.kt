@@ -79,9 +79,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.domain.model.CastMember
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.EpisodeQueryParser
+import com.aperture.app.domain.model.deduplicatedByName
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -96,6 +99,7 @@ fun DetailsScreen(
     val libraryEntry by viewModel.libraryEntry.collectAsStateWithLifecycle()
     val latestProgress by viewModel.latestProgress.collectAsStateWithLifecycle()
     val episodeProgressList by viewModel.episodeProgressList.collectAsStateWithLifecycle()
+    val allowNsfw = LocalAllowNsfw.current
 
     var synopsisExpanded by remember { mutableStateOf(false) }
     var hasRedirectedToSearch by rememberSaveable(viewModel.subjectId, viewModel.detailPath) {
@@ -156,8 +160,7 @@ fun DetailsScreen(
             }
             state.error != null && state.detail == null -> {
                 val errorText = state.error.orEmpty()
-                val blockedBySafety = errorText.contains("content safety", ignoreCase = true) ||
-                    errorText.contains("NSFW", ignoreCase = true)
+                val blockedBySafety = ContentSafetyFilter.isBlockedError(errorText)
                 val shouldRedirect = !blockedBySafety && fallbackQuery.isNotBlank()
 
                 if (shouldRedirect) {
@@ -237,10 +240,35 @@ fun DetailsScreen(
                     }
                 }
             }
+            state.detail != null && !allowNsfw && !ContentSafetyFilter.isSafe(state.detail!!) -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ErrorStateView(
+                        message = "This title is blocked by content safety filters. Enable NSFW in Settings to view 18+ content.",
+                        onRetry = onBack,
+                    )
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(12.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
+                            .testTag("details_nsfw_blocked_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ApertureColors.TextPrimary,
+                        )
+                    }
+                }
+            }
             state.detail != null -> {
                 val detail = state.detail!!
                 val item = detail.item
                 val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
+                val uniqueCast = remember(detail.cast) { detail.cast.deduplicatedByName() }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -797,7 +825,7 @@ fun DetailsScreen(
                     }
 
                     // Cast & Crew
-                    if (detail.cast.isNotEmpty()) {
+                    if (uniqueCast.isNotEmpty()) {
                         item {
                             Column(
                                 modifier = Modifier
@@ -815,7 +843,10 @@ fun DetailsScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    itemsIndexed(detail.cast, key = { idx, member -> "${idx}_${member.id}_${member.name}" }) { _, member ->
+                                    itemsIndexed(
+                                        items = uniqueCast,
+                                        key = { idx, member -> "cast_${idx}_${member.name.lowercase()}" },
+                                    ) { _, member ->
                                         CastCard(member)
                                     }
                                 }

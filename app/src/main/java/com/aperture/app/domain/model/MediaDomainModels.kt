@@ -62,6 +62,30 @@ data class CastMember(
     val avatarUrl: String?,
 )
 
+fun List<CastMember>.deduplicatedByName(): List<CastMember> {
+    val merged = LinkedHashMap<String, CastMember>()
+    for (member in this) {
+        val normalizedName = member.name.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (normalizedName.isEmpty()) continue
+        val existing = merged[normalizedName]
+        if (existing == null) {
+            merged[normalizedName] = member.copy(
+                name = member.name.trim().replace(Regex("\\s+"), " "),
+                character = member.character.trim(),
+                avatarUrl = member.avatarUrl?.takeIf { it.isNotBlank() },
+            )
+        } else {
+            merged[normalizedName] = existing.copy(
+                id = existing.id.ifBlank { member.id },
+                character = existing.character.ifBlank { member.character.trim() },
+                avatarUrl = existing.avatarUrl?.takeIf { it.isNotBlank() }
+                    ?: member.avatarUrl?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+    return merged.values.toList()
+}
+
 data class SeasonInfo(
     val seasonNumber: Int,
     val totalEpisodes: Int,
@@ -141,6 +165,11 @@ data class UserPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val preferredQuality: String = "1080p",
     val preferredAudioLanguage: String = "en",
+    val defaultAspectMode: String = "Fit",
+    val seekStepSeconds: Int = 10,
+    val autoEnterPip: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val controlsAutoHideMs: Long = 3500L,
     val autoPlayNextEpisode: Boolean = true,
     val resumePlayback: Boolean = true,
     val subtitleEnabled: Boolean = true,
