@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Rational
 import android.util.TypedValue
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -314,6 +315,20 @@ fun PlayerScreen(
         if (!hasUserOverriddenSpeed) {
             playbackSpeed = prefs.defaultPlaybackSpeed
             exoPlayer.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+        }
+    }
+
+    // Keep screen awake whenever video is actively playing or buffering
+    val shouldKeepScreenOn = (isPlaying || isBuffering) && playbackError == null
+    DisposableEffect(activity, shouldKeepScreenOn) {
+        val window = activity?.window
+        if (shouldKeepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -975,6 +990,7 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                view.keepScreenOn = shouldKeepScreenOn
                 view.resizeMode = aspectMode.resizeMode
                 view.subtitleView?.apply {
                     setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleFontSizeSp)
