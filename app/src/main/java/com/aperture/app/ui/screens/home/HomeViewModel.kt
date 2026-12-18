@@ -68,12 +68,13 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
+        stateForTab(MediaApiConfig.TabId.ALL)
     }
 
     val continueWatching: StateFlow<List<WatchProgressEntity>> =
         combine(libraryRepository.observeContinueWatching(), allowNsfwFlow) { list, allowNsfw ->
             if (allowNsfw) list else list.filter { !ContentSafetyFilter.isNsfwText(it.title) }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val recentlyWatched: StateFlow<List<MediaItem>> =
         combine(libraryRepository.observeHistory(), allowNsfwFlow) { list, allowNsfw ->
@@ -89,14 +90,14 @@ class HomeViewModel @Inject constructor(
             }.let { items ->
                 if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val watchlistItems: StateFlow<List<MediaItem>> =
         combine(libraryRepository.observeWatchlist(), allowNsfwFlow) { list, allowNsfw ->
             list.map { it.toMediaItem() }.let { items ->
                 if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
         MediaApiConfig.TabId.ALL -> listOf("All", "Movies", "TV Shows", "Anime", "Action", "Sci-Fi", "Thriller", "Comedy", "Drama")

@@ -1,5 +1,6 @@
 package com.aperture.app.data.repository
 
+import android.content.Context
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
@@ -19,6 +20,8 @@ import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.SearchPage
 import com.aperture.app.domain.model.SeasonInfo
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -27,12 +30,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,12 +48,40 @@ class MediaRepository @Inject constructor(
     private val httpClient: MediaHttpClient,
     private val appLogger: AppLogger,
     private val preferencesRepository: UserPreferencesRepository,
+    @ApplicationContext private val context: Context,
+    private val json: Json,
 ) {
     private data class CachedFeed(val feed: HomeFeed, val expiresAtMs: Long)
     private val feedCache = ConcurrentHashMap<Pair<MediaApiConfig.TabId, Boolean>, CachedFeed>()
     private val feedTtlMs = 5 * 60 * 1000L
+    private val diskFeedTtlMs = 24 * 60 * 60 * 1000L
 
-    private val feedSemaphore = Semaphore(permits = 3)
+    private val feedSemaphore = Semaphore(permits = 6)
+
+    private fun feedDiskDir(): File = File(context.cacheDir, "feeds").apply { mkdirs() }
+
+    private fun feedDiskFile(tabId: MediaApiConfig.TabId, allowNsfw: Boolean): File =
+        File(feedDiskDir(), "feed_${tabId.name}_nsfw_${allowNsfw}.json")
+
+    private suspend fun readDiskFeed(tabId: MediaApiConfig.TabId, allowNsfw: Boolean): HomeFeed? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = feedDiskFile(tabId, allowNsfw)
+                if (!file.exists()) return@runCatching null
+                if (System.currentTimeMillis() - file.lastModified() > diskFeedTtlMs) return@runCatching null
+                val text = file.readText()
+                if (text.isBlank()) return@runCatching null
+                json.decodeFromString(HomeFeed.serializer(), text)
+            }.getOrNull()
+        }
+
+    private suspend fun writeDiskFeed(tabId: MediaApiConfig.TabId, allowNsfw: Boolean, feed: HomeFeed) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = json.encodeToString(HomeFeed.serializer(), feed)
+                feedDiskFile(tabId, allowNsfw).writeText(encoded)
+            }
+        }
 
     private suspend fun isNsfwAllowed(): Boolean =
         runCatching { preferencesRepository.preferences.first().allowNsfwContent }.getOrDefault(false)
@@ -72,6 +106,15 @@ class MediaRepository @Inject constructor(
             }
         }
 
+        var hasEmittedFeed = false
+        if (!forceRefresh) {
+            val diskFeed = readDiskFeed(tabId, allowNsfw)?.let { sanitizeFeed(it, allowNsfw) }
+            if (diskFeed != null && (diskFeed.sections.isNotEmpty() || diskFeed.featuredBanners.isNotEmpty())) {
+                emit(Result.success(diskFeed))
+                hasEmittedFeed = true
+            }
+        }
+
         var lastError: Throwable? = null
         fun recordFailure(err: Throwable?) {
             if (err != null && lastError == null) lastError = err
@@ -79,12 +122,21 @@ class MediaRepository @Inject constructor(
 
         when (tabId) {
             MediaApiConfig.TabId.ALL -> {
-                // Stage 1: Exact /home operating list + /subject/filter Trending & New Releases
+                // Stage 1: Fetch /home, trending, and newest concurrently; emit /home first on cold load
                 val (home, trending, newest) = coroutineScope {
-                    val homeDef = async { runGuarded(7000L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw) } }
-                    val trendDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
-                    Triple(homeDef.await(), trendDef.await(), newDef.await())
+                    val homeDef = async { runGuarded(5500L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw) } }
+                    val trendDef = async { runGuarded(5000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val newDef = async { runGuarded(5000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
+
+                    val homeResult = homeDef.await()
+                    if (!hasEmittedFeed && homeResult != null && (homeResult.sections.isNotEmpty() || homeResult.featuredBanners.isNotEmpty())) {
+                        val quickFeed = sanitizeFeed(homeResult, allowNsfw)
+                        if (quickFeed.sections.isNotEmpty() || quickFeed.featuredBanners.isNotEmpty()) {
+                            emit(Result.success(quickFeed))
+                            hasEmittedFeed = true
+                        }
+                    }
+                    Triple(homeResult, trendDef.await(), newDef.await())
                 }
 
                 val stage1Sections = buildList {
@@ -99,6 +151,7 @@ class MediaRepository @Inject constructor(
                 val stage1Feed = sanitizeFeed(HomeFeed(featuredBanners = stage1Banners, sections = stage1Sections), allowNsfw)
                 if (stage1Feed.sections.isNotEmpty() || stage1Feed.featuredBanners.isNotEmpty()) {
                     emit(Result.success(stage1Feed))
+                    hasEmittedFeed = true
                 }
 
                 // Stage 2: Movies, TV, Anime Series & Documentaries from /subject/filter
@@ -127,8 +180,9 @@ class MediaRepository @Inject constructor(
                 val fullFeed = sanitizeFeed(HomeFeed(featuredBanners = fullBanners, sections = fullSections), allowNsfw)
                 if (fullFeed.sections.isNotEmpty() || fullFeed.featuredBanners.isNotEmpty()) {
                     feedCache[cacheKey] = CachedFeed(fullFeed, System.currentTimeMillis() + feedTtlMs)
+                    writeDiskFeed(tabId, allowNsfw, fullFeed)
                     emit(Result.success(fullFeed))
-                } else {
+                } else if (!hasEmittedFeed) {
                     val err = lastError ?: IllegalStateException("Unable to load Home feed. Please check your connection.")
                     appLogger.e("MediaRepository", "observeHomeFeed(ALL) returned empty", err)
                     emit(Result.failure(err))
@@ -185,8 +239,9 @@ class MediaRepository @Inject constructor(
                 )
                 if (fullFeed.sections.isNotEmpty() || fullFeed.featuredBanners.isNotEmpty()) {
                     feedCache[cacheKey] = CachedFeed(fullFeed, System.currentTimeMillis() + feedTtlMs)
+                    writeDiskFeed(tabId, allowNsfw, fullFeed)
                     emit(Result.success(fullFeed))
-                } else {
+                } else if (!hasEmittedFeed) {
                     val err = lastError ?: IllegalStateException("Unable to load Movies feed. Please check your connection.")
                     emit(Result.failure(err))
                 }
@@ -247,8 +302,9 @@ class MediaRepository @Inject constructor(
                 )
                 if (fullFeed.sections.isNotEmpty() || fullFeed.featuredBanners.isNotEmpty()) {
                     feedCache[cacheKey] = CachedFeed(fullFeed, System.currentTimeMillis() + feedTtlMs)
+                    writeDiskFeed(tabId, allowNsfw, fullFeed)
                     emit(Result.success(fullFeed))
-                } else {
+                } else if (!hasEmittedFeed) {
                     val err = lastError ?: IllegalStateException("Unable to load TV Shows feed. Please check your connection.")
                     emit(Result.failure(err))
                 }
@@ -313,8 +369,9 @@ class MediaRepository @Inject constructor(
                 )
                 if (fullFeed.sections.isNotEmpty() || fullFeed.featuredBanners.isNotEmpty()) {
                     feedCache[cacheKey] = CachedFeed(fullFeed, System.currentTimeMillis() + feedTtlMs)
+                    writeDiskFeed(tabId, allowNsfw, fullFeed)
                     emit(Result.success(fullFeed))
-                } else {
+                } else if (!hasEmittedFeed) {
                     val err = lastError ?: IllegalStateException("Unable to load Anime feed. Please check your connection.")
                     emit(Result.failure(err))
                 }
@@ -801,11 +858,13 @@ class MediaRepository @Inject constructor(
 
     fun clearApiCache() {
         feedCache.clear()
+        runCatching { feedDiskDir().listFiles()?.forEach { it.delete() } }
         httpClient.clearCache()
     }
 
     fun clearFeedCacheOnly() {
         feedCache.clear()
+        runCatching { feedDiskDir().listFiles()?.forEach { it.delete() } }
     }
 
     fun getApiCacheBytes(): Long = httpClient.getCacheSizeBytes()

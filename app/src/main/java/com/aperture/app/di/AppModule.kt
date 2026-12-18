@@ -38,9 +38,10 @@ object AppModule {
         val cacheDir = File(context.cacheDir, "http_cache")
         return OkHttpClient.Builder()
             .cache(Cache(cacheDir, 25L * 1024L * 1024L))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .build()
     }

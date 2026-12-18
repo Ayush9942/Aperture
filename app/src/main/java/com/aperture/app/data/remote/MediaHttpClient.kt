@@ -104,6 +104,8 @@ class MediaHttpClient @Inject constructor(
             .header("User-Agent", MediaApiConfig.USER_AGENT)
             .header("Referer", "https://$host/")
             .header("Origin", "https://$host")
+            .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+            .header("X-Request-Lang", "en")
             .header("Accept", "application/json")
             .get()
             .build()
@@ -114,6 +116,16 @@ class MediaHttpClient @Inject constructor(
                 val token = extractTokenFromHeaders(resp)
                 if (token.isNotBlank()) {
                     hostTokens[host] = token
+                }
+                val rawBody = resp.body?.string().orEmpty()
+                if (rawBody.isNotBlank()) {
+                    runCatching { unwrapEnvelope(rawBody) }.onSuccess { unwrapped ->
+                        responseCache[MediaApiConfig.HOME_PATH] = CacheEntry(
+                            dataJson = unwrapped,
+                            expiresAtMs = System.currentTimeMillis() + cacheTtlMs,
+                        )
+                        recordHostSuccess(host)
+                    }
                 }
                 token
             }
@@ -332,7 +344,7 @@ class MediaHttpClient @Inject constructor(
         body: String?,
         customHostPool: List<String>? = null,
     ): String = withContext(Dispatchers.IO) {
-        val hosts = orderedHosts(customHostPool).take(4)
+        val hosts = orderedHosts(customHostPool).take(3)
 
         var lastError: Throwable? = null
         var lastStatus: Int? = null

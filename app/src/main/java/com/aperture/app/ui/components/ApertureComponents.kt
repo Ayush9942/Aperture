@@ -448,3 +448,106 @@ fun ErrorStateView(
         }
     }
 }
+
+@Composable
+fun SkeletonCatalogRows(
+    rowCount: Int = 2,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "inline_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "inline_skeleton_alpha",
+    )
+    val shimmerColor = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        repeat(rowCount) {
+            Box(
+                modifier = Modifier
+                    .width(150.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(shimmerColor),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(175.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(shimmerColor)
+                            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InlineErrorRetryCard(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassPanel(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Online catalog unavailable",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ApertureColors.TextPrimary,
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ApertureColors.AccentWhite,
+                    contentColor = ApertureColors.PureBlack,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Retry",
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Retry")
+            }
+        }
+    }
+}

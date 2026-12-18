@@ -62,7 +62,9 @@ import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
+import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.SkeletonCatalogRows
 import com.aperture.app.ui.components.SkeletonHomeFeed
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -80,6 +82,8 @@ fun HomeScreen(
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlistItems.collectAsStateWithLifecycle()
     val filterChips = remember(tabId) { viewModel.filterChipsForTab(tabId) }
+    val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
+        (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty())
 
     Box(
         modifier = Modifier
@@ -87,16 +91,16 @@ fun HomeScreen(
             .background(ApertureColors.PureBlack),
     ) {
         when {
-            uiState.isLoading && uiState.feed == null -> {
+            uiState.isLoading && uiState.feed == null && !hasLocalHomeContent -> {
                 SkeletonHomeFeed(modifier = Modifier.statusBarsPadding())
             }
-            uiState.error != null && uiState.feed == null -> {
+            uiState.error != null && uiState.feed == null && !hasLocalHomeContent -> {
                 ErrorStateView(
                     message = uiState.error ?: "Failed to load feed",
                     onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
                 )
             }
-            uiState.feed != null && uiState.feed!!.featuredBanners.isEmpty() && uiState.feed!!.sections.isEmpty() -> {
+            uiState.feed != null && uiState.feed!!.featuredBanners.isEmpty() && uiState.feed!!.sections.isEmpty() && !hasLocalHomeContent -> {
                 ErrorStateView(
                     message = "No titles returned for $sectionTitle. Check connection or retry.",
                     onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
@@ -133,11 +137,23 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     ApertureBrandMark()
-                                    Text(
-                                        text = sectionTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ApertureColors.TextSecondary,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (uiState.isLoading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                color = ApertureColors.AccentWhite,
+                                                strokeWidth = 2.dp,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (uiState.isLoading && feed == null) "Updating catalog…" else sectionTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -263,7 +279,7 @@ fun HomeScreen(
                             if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
                                 item(key = "recently_watched") {
                                     MediaHorizontalRow(
-                                        title = "Recently Seen",
+                                        title = "Recently Watched",
                                         items = recentlyWatched,
                                         onItemClick = onMediaClick,
                                     )
@@ -289,6 +305,17 @@ fun HomeScreen(
                                         title = section.title,
                                         items = section.items,
                                         onItemClick = onMediaClick,
+                                    )
+                                }
+                            } else if (uiState.isLoading) {
+                                item(key = "inline_catalog_skeleton") {
+                                    SkeletonCatalogRows(rowCount = 2)
+                                }
+                            } else if (uiState.error != null) {
+                                item(key = "inline_catalog_error") {
+                                    InlineErrorRetryCard(
+                                        message = uiState.error ?: "Failed to load catalog",
+                                        onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
                                     )
                                 }
                             }

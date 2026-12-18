@@ -1,5 +1,8 @@
 package com.aperture.app.domain.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabIdValue: Int) {
     ALL("All", 0, 0),
     MOVIE("Movies", 1, 2),
@@ -16,6 +19,7 @@ enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabId
     }
 }
 
+@Serializable
 data class MediaItem(
     val id: String,
     val detailPath: String = "",
@@ -37,12 +41,14 @@ data class MediaItem(
     val tags: String = "",
 )
 
+@Serializable
 data class HomeSection(
     val title: String,
     val items: List<MediaItem>,
     val styleTemplate: String? = null,
 )
 
+@Serializable
 data class HomeFeed(
     val featuredBanners: List<MediaItem>,
     val sections: List<HomeSection>,

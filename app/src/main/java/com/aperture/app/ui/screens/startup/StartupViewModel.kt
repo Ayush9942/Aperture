@@ -42,20 +42,18 @@ class StartupViewModel @Inject constructor(
     fun initializeApp() {
         viewModelScope.launch {
             _startupState.value = StartupUiState(isInitialized = false, error = null)
-            // Read initial preferences and ensure default providers exist
+            // Read initial preferences and ensure default providers exist locally
             preferencesRepository.preferences.first()
             providerManager.ensureDefaultProviders()
 
-            // Warm up remote session with a bounded timeout so startup never hangs indefinitely
-            val result = withTimeoutOrNull(4500L) {
-                mediaRepository.initialize()
-            }
-            if (result != null && result.isFailure) {
-                // Allow entering app anyway; HomeScreen has its own retry state,
-                // or show brief retryable banner if needed.
-                _startupState.value = StartupUiState(isInitialized = true, error = null)
-            } else {
-                _startupState.value = StartupUiState(isInitialized = true, error = null)
+            // Enter app immediately so Continue Watching, Recently Seen, and cached feeds appear at once
+            _startupState.value = StartupUiState(isInitialized = true, error = null)
+
+            // Warm up remote session token in background
+            launch {
+                withTimeoutOrNull(4500L) {
+                    mediaRepository.initialize()
+                }
             }
         }
     }
