@@ -2,16 +2,17 @@ package com.aperture.app.data.remote
 
 object MediaApiConfig {
     const val API_BASE = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
+    const val WEB_BASE = "https://movieboxhd.net"
 
     val API_BASES: List<String> = listOf(API_BASE)
 
     const val PLAYER_DOMAIN_FALLBACK = "https://netfilm.world"
 
     val HOST_POOL: List<String> = listOf(
+        "movieboxhd.net",
         "moviebox.ph",
         "movie-box.co",
         "movieboxonline.net",
-        "movieboxhd.net",
         "123moviesfree.club",
         "sflix.film",
         "netnaija.film",
@@ -29,6 +30,16 @@ object MediaApiConfig {
     const val PLAYER_DOMAIN_PATH = "/media-player/get-domain"
     const val PLAY_PATH = "/subject/play"
     const val CAPTION_PATH = "/subject/caption"
+
+    enum class WebRoute(val path: String) {
+        HOME("/"),
+        MOVIES("/web/movie"),
+        TV_SERIES("/web/tv-series"),
+        ANIMATED_SERIES("/web/animated-series"),
+        SHORT_TV("/web/short-tv"),
+        SPORTS("/sports"),
+        RECENTLY_UPDATED("/recently-updated"),
+    }
 
     const val DEFAULT_PER_PAGE = 24
 

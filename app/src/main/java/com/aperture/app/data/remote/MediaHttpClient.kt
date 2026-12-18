@@ -352,7 +352,8 @@ class MediaHttpClient @Inject constructor(
 
         for (cleanHost in hosts) {
             val urlWithHost = addHostParam("${MediaApiConfig.API_BASE}$pathAndQuery", cleanHost)
-            var token = getBearerToken(cleanHost)
+            val isHomeCall = pathAndQuery.substringBefore('?') == MediaApiConfig.HOME_PATH
+            var token = if (isHomeCall) hostTokens[cleanHost].orEmpty() else getBearerToken(cleanHost)
 
             try {
                 var resp = executeOnce(method, urlWithHost, body, cleanHost, token)

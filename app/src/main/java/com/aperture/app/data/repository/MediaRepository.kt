@@ -5,6 +5,7 @@ import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.remote.MediaHttpClient
+import com.aperture.app.data.remote.NuxtWebPageExtractor
 import com.aperture.app.data.remote.model.H5DetailDataModel
 import com.aperture.app.data.remote.model.H5HomeDataModel
 import com.aperture.app.data.remote.model.H5SearchDataModel
@@ -46,6 +47,7 @@ import javax.inject.Singleton
 @Singleton
 class MediaRepository @Inject constructor(
     private val httpClient: MediaHttpClient,
+    private val nuxtWebPageExtractor: NuxtWebPageExtractor,
     private val appLogger: AppLogger,
     private val preferencesRepository: UserPreferencesRepository,
     @ApplicationContext private val context: Context,
@@ -126,7 +128,15 @@ class MediaRepository @Inject constructor(
                 val (home, trending, newest) = coroutineScope {
                     val homeDef = async { runGuarded(5500L, ::recordFailure) { fetchHomeOperatingFeed(allowNsfw) } }
                     val trendDef = async { runGuarded(5000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
-                    val newDef = async { runGuarded(5000L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val newDef = async {
+                        runGuarded(5000L, ::recordFailure) {
+                            fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 24, "NEWEST", allowNsfw = allowNsfw)
+                                .ifEmpty {
+                                    nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.RECENTLY_UPDATED)
+                                        .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                }
+                        } ?: emptyList()
+                    }
 
                     val homeResult = homeDef.await()
                     if (!hasEmittedFeed && homeResult != null && (homeResult.sections.isNotEmpty() || homeResult.featuredBanners.isNotEmpty())) {
@@ -191,7 +201,15 @@ class MediaRepository @Inject constructor(
 
             MediaApiConfig.TabId.MOVIE -> {
                 val (popular, newest, topRated) = coroutineScope {
-                    val popDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val popDef = async {
+                        runGuarded(6500L, ::recordFailure) {
+                            fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "HOT", allowNsfw = allowNsfw)
+                                .ifEmpty {
+                                    nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.MOVIES)
+                                        .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                }
+                        } ?: emptyList()
+                    }
                     val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
                     val ratDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.MOVIE.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
                     Triple(popDef.await(), newDef.await(), ratDef.await())
@@ -249,7 +267,15 @@ class MediaRepository @Inject constructor(
 
             MediaApiConfig.TabId.TV_SERIES -> {
                 val (popular, newest, topRated) = coroutineScope {
-                    val popDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw) } ?: emptyList() }
+                    val popDef = async {
+                        runGuarded(6500L, ::recordFailure) {
+                            fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "HOT", allowNsfw = allowNsfw)
+                                .ifEmpty {
+                                    nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.TV_SERIES)
+                                        .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                                }
+                        } ?: emptyList()
+                    }
                     val newDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "NEWEST", allowNsfw = allowNsfw) } ?: emptyList() }
                     val ratDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 24, "RATING", allowNsfw = allowNsfw) } ?: emptyList() }
                     Triple(popDef.await(), newDef.await(), ratDef.await())
@@ -277,8 +303,12 @@ class MediaRepository @Inject constructor(
                     val cdrDef = async { runGuarded(6500L, ::recordFailure) { fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, 1, 20, "HOT", country = "China", allowNsfw = allowNsfw) } ?: emptyList() }
                     val shtDef = async {
                         runGuarded(6500L, ::recordFailure) {
-                            searchInternal("drama", MediaApiConfig.SubjectType.SHORT_TV, page = 1, perPage = 20, allowNsfw = allowNsfw)
-                                .getOrNull()?.items.orEmpty()
+                            val webShortTv = nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.SHORT_TV)
+                                .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+                            webShortTv.ifEmpty {
+                                searchInternal("drama", MediaApiConfig.SubjectType.SHORT_TV, page = 1, perPage = 20, allowNsfw = allowNsfw)
+                                    .getOrNull()?.items.orEmpty()
+                            }
                         } ?: emptyList()
                     }
                     Quintuple(criDef.await(), sciDef.await(), kdrDef.await(), cdrDef.await(), shtDef.await())
@@ -433,6 +463,13 @@ class MediaRepository @Inject constructor(
         perPage: Int = 24,
         allowNsfw: Boolean = false,
     ): List<MediaItem> = coroutineScope {
+        val webDef = async {
+            if (page == 1) {
+                nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.ANIMATED_SERIES)
+            } else {
+                emptyList()
+            }
+        }
         val animTvDef = async {
             runCatching {
                 fetchFilterCatalog(MediaApiConfig.TabId.TV_SERIES.value, page, perPage, "HOT", genre = "Animation", allowNsfw = allowNsfw)
@@ -444,7 +481,7 @@ class MediaRepository @Inject constructor(
                     .getOrNull()?.items.orEmpty()
             }.getOrDefault(emptyList())
         }
-        (animTvDef.await() + searchDef.await())
+        (webDef.await() + animTvDef.await() + searchDef.await())
             .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
             .distinctBy { it.id }
     }
@@ -669,6 +706,15 @@ class MediaRepository @Inject constructor(
             sections.add(HomeSection("Featured", topLevelItems))
         }
 
+        if (sections.isEmpty()) {
+            val webItems = nuxtWebPageExtractor.fetchWebRoute(MediaApiConfig.WebRoute.HOME)
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
+                .distinctBy { it.id }
+            if (webItems.isNotEmpty()) {
+                sections.add(HomeSection("Featured", webItems))
+            }
+        }
+
         return HomeFeed(
             featuredBanners = featured.distinctBy { it.id },
             sections = sections.distinctBy { it.title },
@@ -859,6 +905,7 @@ class MediaRepository @Inject constructor(
     fun clearApiCache() {
         feedCache.clear()
         runCatching { feedDiskDir().listFiles()?.forEach { it.delete() } }
+        nuxtWebPageExtractor.clearCache()
         httpClient.clearCache()
     }
 
