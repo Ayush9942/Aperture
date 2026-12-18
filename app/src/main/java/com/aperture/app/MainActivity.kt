@@ -22,6 +22,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.navigation.ApertureNavHost
+import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import com.aperture.app.ui.navigation.PlaybackSessionHolder
 import com.aperture.app.ui.screens.startup.StartupViewModel
 import com.aperture.app.ui.theme.ApertureColors
@@ -36,6 +37,24 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var playbackSessionHolder: PlaybackSessionHolder
+
+    @Inject
+    lateinit var appLifecycleCoordinator: AppLifecycleCoordinator
+
+    private var wasStopped = false
+
+    override fun onStart() {
+        super.onStart()
+        if (wasStopped) {
+            wasStopped = false
+            appLifecycleCoordinator.notifyAppReopened()
+        }
+    }
+
+    override fun onStop() {
+        wasStopped = true
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()

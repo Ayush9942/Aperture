@@ -13,6 +13,7 @@ import com.aperture.app.domain.model.HomeFeed
 import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,11 +43,13 @@ class HomeViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     libraryRepository: LibraryRepository,
     private val preferencesRepository: UserPreferencesRepository,
+    private val appLifecycleCoordinator: AppLifecycleCoordinator,
 ) : ViewModel() {
 
     private val feedStates = mutableMapOf<MediaApiConfig.TabId, MutableStateFlow<HomeUiState>>()
     private val filterCache = mutableMapOf<Pair<MediaApiConfig.TabId, String>, List<MediaItem>>()
     private val tabLoadJobs = mutableMapOf<MediaApiConfig.TabId, Job>()
+    private val lastRefreshTriggerAtMs = mutableMapOf<MediaApiConfig.TabId, Long>()
 
     private val allowNsfwFlow = preferencesRepository.preferences
         .map { it.allowNsfwContent }
@@ -66,6 +69,16 @@ class HomeViewModel @Inject constructor(
                 filterCache.clear()
                 feedStates.keys.toList().forEach { tabId ->
                     loadTab(tabId, forceRefresh = true)
+                }
+            }
+        }
+        viewModelScope.launch {
+            appLifecycleCoordinator.reopenEvents.collect {
+                val now = System.currentTimeMillis()
+                val last = lastRefreshTriggerAtMs[MediaApiConfig.TabId.ALL] ?: 0L
+                val activeJob = tabLoadJobs[MediaApiConfig.TabId.ALL]
+                if (now - last >= 1500L || activeJob?.isActive != true) {
+                    loadTab(MediaApiConfig.TabId.ALL, forceRefresh = true)
                 }
             }
         }
@@ -106,7 +119,7 @@ class HomeViewModel @Inject constructor(
     fun stateForTab(tabId: MediaApiConfig.TabId): StateFlow<HomeUiState> {
         val flow = feedStates.getOrPut(tabId) {
             MutableStateFlow(HomeUiState(isLoading = true)).also {
-                loadTab(tabId, forceRefresh = false)
+                loadTab(tabId, forceRefresh = true)
             }
         }
         return flow.asStateFlow()
@@ -114,6 +127,9 @@ class HomeViewModel @Inject constructor(
 
     fun loadTab(tabId: MediaApiConfig.TabId, forceRefresh: Boolean = false) {
         val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
+        if (forceRefresh) {
+            lastRefreshTriggerAtMs[tabId] = System.currentTimeMillis()
+        }
         tabLoadJobs[tabId]?.cancel()
         tabLoadJobs[tabId] = viewModelScope.launch {
             if (forceRefresh) {
@@ -121,7 +137,7 @@ class HomeViewModel @Inject constructor(
                 if (flow.value.feed != null) {
                     flow.value = flow.value.copy(isRefreshing = true, error = null)
                 } else {
-                    flow.value = flow.value.copy(isLoading = true, error = null)
+                    flow.value = flow.value.copy(isLoading = true, isRefreshing = true, error = null)
                 }
             } else if (flow.value.feed == null) {
                 flow.value = flow.value.copy(isLoading = true, error = null)
@@ -133,7 +149,6 @@ class HomeViewModel @Inject constructor(
                         val currentFilter = flow.value.selectedFilter
                         flow.value = flow.value.copy(
                             isLoading = false,
-                            isRefreshing = false,
                             feed = feed,
                             error = null,
                         )
@@ -149,6 +164,10 @@ class HomeViewModel @Inject constructor(
                         )
                     }
             }
+            flow.value = flow.value.copy(
+                isLoading = false,
+                isRefreshing = false,
+            )
         }
     }
 

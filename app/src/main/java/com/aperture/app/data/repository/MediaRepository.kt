@@ -197,9 +197,14 @@ class MediaRepository @Inject constructor(
                     writeDiskFeed(tabId, allowNsfw, fullFeed)
                     emit(Result.success(fullFeed))
                 } else if (!hasEmittedFeed) {
-                    val err = lastError ?: IllegalStateException("Unable to load Home feed. Please check your connection.")
-                    appLogger.e("MediaRepository", "observeHomeFeed(ALL) returned empty", err)
-                    emit(Result.failure(err))
+                    val offlineFallback = readDiskFeed(tabId, allowNsfw)?.let { sanitizeFeed(it, allowNsfw) }
+                    if (offlineFallback != null && (offlineFallback.sections.isNotEmpty() || offlineFallback.featuredBanners.isNotEmpty())) {
+                        emit(Result.success(offlineFallback))
+                    } else {
+                        val err = lastError ?: IllegalStateException("Unable to load Home feed. Please check your connection.")
+                        appLogger.e("MediaRepository", "observeHomeFeed(ALL) returned empty", err)
+                        emit(Result.failure(err))
+                    }
                 }
             }
 
