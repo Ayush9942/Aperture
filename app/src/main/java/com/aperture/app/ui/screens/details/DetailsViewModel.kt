@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.MediaDetail
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.StreamSource
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -58,6 +61,7 @@ class DetailsViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
     private val providerManager: PlaybackProviderManager,
+    private val preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     val subjectId: String = savedStateHandle.get<String>("subjectId").orEmpty()
@@ -150,19 +154,64 @@ class DetailsViewModel @Inject constructor(
                 selectedEpisode = if (isSeries) effectiveEpisode else 1,
             )
 
-            val resolvedSlug = detail.item.detailPath.ifBlank { detailPath }
-            val results = providerManager.resolveAll(
-                subjectId = subjectId,
-                detailPath = resolvedSlug,
-                season = effectiveSeason,
-                episode = effectiveEpisode,
-                title = detail.item.title,
-            )
+            val prefs = preferencesRepository.preferences.first()
+            val primarySlug = detail.item.detailPath.ifBlank { detailPath }
+            var effectiveSubjectId = subjectId
+            var effectiveSlug = primarySlug
+            var effectiveSeasons = detail.seasons
+
+            val preferredDub = if (!openSheetOnly) {
+                PlaybackPreferenceResolver.findPreferredDub(detail.dubs, prefs.preferredAudioLanguage)
+            } else {
+                null
+            }
+
+            var results: List<ProviderResolutionResult> = emptyList()
+            if (preferredDub != null &&
+                preferredDub.subjectId.isNotBlank() &&
+                preferredDub.subjectId != subjectId
+            ) {
+                val dubDetail = mediaRepository.getDetails(
+                    subjectId = preferredDub.subjectId,
+                    fallbackTitle = detail.item.title,
+                ).getOrNull()
+                val dubSlug = dubDetail?.item?.detailPath?.ifBlank { preferredDub.subjectId }
+                    ?: preferredDub.subjectId
+                val dubResults = providerManager.resolveAll(
+                    subjectId = preferredDub.subjectId,
+                    detailPath = dubSlug,
+                    season = effectiveSeason,
+                    episode = effectiveEpisode,
+                    title = dubDetail?.item?.title?.ifBlank { detail.item.title } ?: detail.item.title,
+                )
+                if (dubResults.any { it.streams.isNotEmpty() }) {
+                    results = dubResults
+                    effectiveSubjectId = preferredDub.subjectId
+                    effectiveSlug = dubSlug
+                    if (dubDetail != null && dubDetail.seasons.isNotEmpty()) {
+                        effectiveSeasons = dubDetail.seasons
+                    }
+                }
+            }
+
+            if (results.isEmpty()) {
+                results = providerManager.resolveAll(
+                    subjectId = subjectId,
+                    detailPath = primarySlug,
+                    season = effectiveSeason,
+                    episode = effectiveEpisode,
+                    title = detail.item.title,
+                )
+            }
 
             val allStreams = results.flatMap { it.streams }
             val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
             val allSkipSegments = results.flatMap { it.skipSegments }
                 .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+            val initialStreamIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
+                streams = allStreams,
+                preferredQuality = prefs.preferredQuality,
+            )
 
             _uiState.value = _uiState.value.copy(
                 isResolvingSources = false,
@@ -172,13 +221,15 @@ class DetailsViewModel @Inject constructor(
             )
 
             if (!openSheetOnly && allStreams.isNotEmpty()) {
-                val seasonTotalEps = detail.seasons
+                val seasonTotalEps = effectiveSeasons
                     .firstOrNull { it.seasonNumber == effectiveSeason }
-                    ?.totalEpisodes ?: 0
+                    ?.totalEpisodes
+                    ?: detail.seasons.firstOrNull { it.seasonNumber == effectiveSeason }?.totalEpisodes
+                    ?: 0
                 onReadyToPlay(
                     PlaybackLaunchPayload(
-                        subjectId = subjectId,
-                        detailPath = resolvedSlug,
+                        subjectId = effectiveSubjectId,
+                        detailPath = effectiveSlug,
                         title = detail.item.title,
                         posterUrl = detail.item.posterUrl,
                         backdropUrl = detail.item.backdropUrl,
@@ -188,6 +239,7 @@ class DetailsViewModel @Inject constructor(
                         totalEpisodesInSeason = seasonTotalEps,
                         streams = allStreams,
                         subtitles = allSubtitles,
+                        initialStreamIndex = initialStreamIdx,
                         dubs = detail.dubs,
                         skipSegments = allSkipSegments,
                     )

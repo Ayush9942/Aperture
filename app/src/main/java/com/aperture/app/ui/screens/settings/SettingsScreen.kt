@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -69,7 +70,9 @@ fun SettingsScreen(
     var showAddProviderDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
+    var showAudioLanguageMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showSubtitleLanguageMenu by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -128,18 +131,43 @@ fun SettingsScreen(
                         title = "Preferred Quality",
                         value = prefs.preferredQuality,
                         onClick = { showQualityMenu = true },
+                        modifier = Modifier.testTag("settings_preferred_quality"),
                     )
                     DropdownMenu(
                         expanded = showQualityMenu,
                         onDismissRequest = { showQualityMenu = false },
                         containerColor = ApertureColors.CharcoalElevated,
                     ) {
-                        listOf("1080p", "720p", "480p", "360p", "Auto").forEach { q ->
+                        PlaybackPreferenceResolver.qualityOptions.forEach { q ->
                             DropdownMenuItem(
                                 text = { Text(q, color = ApertureColors.TextPrimary) },
                                 onClick = {
                                     showQualityMenu = false
                                     viewModel.setPreferredQuality(q)
+                                },
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+                Box {
+                    SettingsValueRow(
+                        title = "Preferred Audio Language",
+                        value = PlaybackPreferenceResolver.displayNameForAudio(prefs.preferredAudioLanguage),
+                        onClick = { showAudioLanguageMenu = true },
+                        modifier = Modifier.testTag("settings_preferred_audio_language"),
+                    )
+                    DropdownMenu(
+                        expanded = showAudioLanguageMenu,
+                        onDismissRequest = { showAudioLanguageMenu = false },
+                        containerColor = ApertureColors.CharcoalElevated,
+                    ) {
+                        PlaybackPreferenceResolver.audioLanguageOptions.forEach { opt ->
+                            DropdownMenuItem(
+                                text = { Text(opt.label, color = ApertureColors.TextPrimary) },
+                                onClick = {
+                                    showAudioLanguageMenu = false
+                                    viewModel.setPreferredAudioLanguage(opt.code)
                                 },
                             )
                         }
@@ -157,7 +185,7 @@ fun SettingsScreen(
                         onDismissRequest = { showSpeedMenu = false },
                         containerColor = ApertureColors.CharcoalElevated,
                     ) {
-                        listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
                             DropdownMenuItem(
                                 text = { Text("${spd}x", color = ApertureColors.TextPrimary) },
                                 onClick = {
@@ -195,14 +223,29 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setSubtitleEnabled,
                 )
                 HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
-                SettingsValueRow(
-                    title = "Preferred Language",
-                    value = prefs.subtitleLanguage.uppercase(),
-                    onClick = {
-                        val next = if (prefs.subtitleLanguage == "en") "es" else "en"
-                        viewModel.setSubtitleLanguage(next)
-                    },
-                )
+                Box {
+                    SettingsValueRow(
+                        title = "Preferred Subtitle Language",
+                        value = PlaybackPreferenceResolver.displayNameForSubtitle(prefs.subtitleLanguage),
+                        onClick = { showSubtitleLanguageMenu = true },
+                        modifier = Modifier.testTag("settings_subtitle_language"),
+                    )
+                    DropdownMenu(
+                        expanded = showSubtitleLanguageMenu,
+                        onDismissRequest = { showSubtitleLanguageMenu = false },
+                        containerColor = ApertureColors.CharcoalElevated,
+                    ) {
+                        PlaybackPreferenceResolver.subtitleLanguageOptions.forEach { opt ->
+                            DropdownMenuItem(
+                                text = { Text(opt.label, color = ApertureColors.TextPrimary) },
+                                onClick = {
+                                    showSubtitleLanguageMenu = false
+                                    viewModel.setSubtitleLanguage(opt.code)
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -452,9 +495,10 @@ private fun SettingsValueRow(
     title: String,
     value: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),

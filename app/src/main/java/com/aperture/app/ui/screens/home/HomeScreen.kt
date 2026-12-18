@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +80,7 @@ fun HomeScreen(
     sectionTitle: String,
     onMediaClick: (MediaItem) -> Unit,
     onResumeClick: (WatchProgressEntity) -> Unit,
+    onSearchClick: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.stateForTab(tabId).collectAsStateWithLifecycle()
@@ -127,6 +130,7 @@ fun HomeScreen(
                                     banners = feed.featuredBanners,
                                     sectionTitle = sectionTitle,
                                     onItemClick = onMediaClick,
+                                    onSearchClick = onSearchClick,
                                 )
                             }
                         } else {
@@ -142,7 +146,7 @@ fun HomeScreen(
                                     ApertureBrandMark()
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         if (uiState.isLoading) {
                                             CircularProgressIndicator(
@@ -151,11 +155,7 @@ fun HomeScreen(
                                                 strokeWidth = 2.dp,
                                             )
                                         }
-                                        Text(
-                                            text = if (uiState.isLoading && feed == null) "Updating catalog…" else sectionTitle,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = ApertureColors.TextSecondary,
-                                        )
+                                        HomeSearchPillButton(onClick = onSearchClick)
                                     }
                                 }
                             }
@@ -335,6 +335,7 @@ private fun FeaturedBannerPager(
     banners: List<MediaItem>,
     sectionTitle: String,
     onItemClick: (MediaItem) -> Unit,
+    onSearchClick: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { banners.size })
 
@@ -439,7 +440,7 @@ private fun FeaturedBannerPager(
             }
         }
 
-        // Top overlay bar with brand mark
+        // Top overlay bar with brand mark and Home search button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -449,19 +450,25 @@ private fun FeaturedBannerPager(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ApertureBrandMark()
-            if (sectionTitle != "Home") {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50)),
-                ) {
-                    Text(
-                        text = sectionTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ApertureColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (sectionTitle != "Home") {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50)),
+                    ) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
+                HomeSearchPillButton(onClick = onSearchClick)
             }
         }
 
@@ -485,6 +492,39 @@ private fun FeaturedBannerPager(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchPillButton(
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = Color.Black.copy(alpha = 0.58f),
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50))
+            .testTag("home_search_button"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search movies, series, and anime",
+                tint = ApertureColors.AccentWhite,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.labelLarge,
+                color = ApertureColors.TextPrimary,
+            )
         }
     }
 }

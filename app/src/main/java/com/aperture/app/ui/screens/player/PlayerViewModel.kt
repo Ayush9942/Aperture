@@ -8,6 +8,7 @@ import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.DubTrack
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -170,6 +172,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _isSwitchingEpisode.value = true
             runCatching {
+                val prefs = preferencesRepository.preferences.first()
                 val results = providerManager.resolveAll(
                     subjectId = current.subjectId,
                     detailPath = current.detailPath,
@@ -184,11 +187,15 @@ class PlayerViewModel @Inject constructor(
                 if (allStreams.isEmpty()) {
                     throw IllegalStateException("No playable streams found for Episode $targetEpisode")
                 }
+                val preferredIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
+                    streams = allStreams,
+                    preferredQuality = prefs.preferredQuality,
+                )
                 current.copy(
                     episode = targetEpisode,
                     streams = allStreams,
                     subtitles = allSubtitles,
-                    initialStreamIndex = 0,
+                    initialStreamIndex = preferredIdx,
                     skipSegments = allSkipSegments,
                 )
             }.onSuccess { nextPayload ->
@@ -212,6 +219,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _isSwitchingDub.value = true
             runCatching {
+                val prefs = preferencesRepository.preferences.first()
                 val dubDetail = mediaRepository.getDetails(
                     subjectId = dub.subjectId,
                     fallbackTitle = current.title,
@@ -231,12 +239,16 @@ class PlayerViewModel @Inject constructor(
                 if (allStreams.isEmpty()) {
                     throw IllegalStateException("No playable streams found for ${dub.languageName}")
                 }
+                val preferredIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
+                    streams = allStreams,
+                    preferredQuality = prefs.preferredQuality,
+                )
                 current.copy(
                     subjectId = dub.subjectId,
                     detailPath = resolvedSlug,
                     streams = allStreams,
                     subtitles = allSubtitles.ifEmpty { current.subtitles },
-                    initialStreamIndex = 0,
+                    initialStreamIndex = preferredIdx,
                     skipSegments = allSkipSegments,
                 )
             }.onSuccess { nextPayload ->

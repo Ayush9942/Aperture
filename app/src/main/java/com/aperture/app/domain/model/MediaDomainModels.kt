@@ -140,6 +140,7 @@ data class SearchPage(
 data class UserPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val preferredQuality: String = "1080p",
+    val preferredAudioLanguage: String = "en",
     val autoPlayNextEpisode: Boolean = true,
     val resumePlayback: Boolean = true,
     val subtitleEnabled: Boolean = true,

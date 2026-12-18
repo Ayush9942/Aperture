@@ -24,6 +24,7 @@ class UserPreferencesRepository @Inject constructor(
     private object Keys {
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PREFERRED_QUALITY = stringPreferencesKey("preferred_quality")
+        val PREFERRED_AUDIO_LANGUAGE = stringPreferencesKey("preferred_audio_language")
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val RESUME_PLAYBACK = booleanPreferencesKey("resume_playback")
         val SUBTITLE_ENABLED = booleanPreferencesKey("subtitle_enabled")
@@ -38,6 +39,7 @@ class UserPreferencesRepository @Inject constructor(
         UserPreferences(
             defaultPlaybackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             preferredQuality = prefs[Keys.PREFERRED_QUALITY] ?: "1080p",
+            preferredAudioLanguage = prefs[Keys.PREFERRED_AUDIO_LANGUAGE] ?: "en",
             autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
             resumePlayback = prefs[Keys.RESUME_PLAYBACK] ?: true,
             subtitleEnabled = prefs[Keys.SUBTITLE_ENABLED] ?: true,
@@ -55,6 +57,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updatePreferredQuality(quality: String) {
         context.dataStore.edit { it[Keys.PREFERRED_QUALITY] = quality }
+    }
+
+    suspend fun updatePreferredAudioLanguage(language: String) {
+        context.dataStore.edit { it[Keys.PREFERRED_AUDIO_LANGUAGE] = language }
     }
 
     suspend fun updateAutoPlayNext(enabled: Boolean) {

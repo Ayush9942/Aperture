@@ -111,6 +111,10 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updatePreferredQuality(quality)
     }
 
+    fun setPreferredAudioLanguage(language: String) = viewModelScope.launch {
+        preferencesRepository.updatePreferredAudioLanguage(language)
+    }
+
     fun setAutoPlayNext(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.updateAutoPlayNext(enabled)
     }

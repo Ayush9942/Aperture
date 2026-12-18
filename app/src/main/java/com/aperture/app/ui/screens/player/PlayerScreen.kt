@@ -86,6 +86,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
@@ -120,9 +121,18 @@ fun PlayerScreen(
             payload.initialStreamIndex.coerceIn(0, (payload.streams.size - 1).coerceAtLeast(0))
         )
     }
-    var isAutoQuality by remember { mutableStateOf(false) }
+    var isAutoQuality by remember {
+        mutableStateOf(prefs.preferredQuality.equals("Auto", ignoreCase = true))
+    }
     var selectedAbrHeight by remember { mutableStateOf<Int?>(null) }
     val currentStream = activePayload.streams.getOrNull(currentStreamIndex)
+
+    var hasUserOverriddenQuality by remember { mutableStateOf(false) }
+    var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
+    var hasUserOverriddenSubtitle by remember { mutableStateOf(false) }
+    var autoAppliedAudioForUrl by remember { mutableStateOf<String?>(null) }
+    var autoAppliedSubForUrl by remember { mutableStateOf<String?>(null) }
+    var autoAppliedAbrForUrl by remember { mutableStateOf<String?>(null) }
 
     // Pending seek position preserved across quality/dub/fallback-subtitle switches
     var pendingSeekMs by remember { mutableLongStateOf(-1L) }
@@ -157,14 +167,11 @@ fun PlayerScreen(
     // Subtitle states
     var selectedSidecarSubIndex by remember {
         mutableIntStateOf(
-            if (prefs.subtitleEnabled && activePayload.subtitles.isNotEmpty()) {
-                val preferredIdx = activePayload.subtitles.indexOfFirst {
-                    it.languageCode.equals(prefs.subtitleLanguage, ignoreCase = true)
-                }
-                if (preferredIdx >= 0) preferredIdx else 0
-            } else {
-                -1
-            }
+            PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
+                subtitles = activePayload.subtitles,
+                enabled = prefs.subtitleEnabled,
+                preferredSubtitleLanguage = prefs.subtitleLanguage,
+            )
         )
     }
     var selectedEmbeddedSubTrack by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -233,6 +240,27 @@ fun PlayerScreen(
             activePayload.episode < activePayload.totalEpisodesInSeason
         )
 
+    // Sync saved user preferences when DataStore emits (unless manually changed in-session)
+    LaunchedEffect(prefs.preferredQuality) {
+        if (!hasUserOverriddenQuality) {
+            isAutoQuality = prefs.preferredQuality.equals("Auto", ignoreCase = true)
+        }
+    }
+
+    LaunchedEffect(prefs.subtitleFontSizeSp) {
+        subtitleFontSizeSp = prefs.subtitleFontSizeSp
+    }
+
+    LaunchedEffect(prefs.subtitleEnabled, prefs.subtitleLanguage, activePayload.subtitles) {
+        if (!hasUserOverriddenSubtitle && selectedEmbeddedSubTrack == null) {
+            selectedSidecarSubIndex = PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
+                subtitles = activePayload.subtitles,
+                enabled = prefs.subtitleEnabled,
+                preferredSubtitleLanguage = prefs.subtitleLanguage,
+            )
+        }
+    }
+
     // Load resume position when activePayload changes
     LaunchedEffect(activePayload.subjectId, activePayload.season, activePayload.episode) {
         nextEpisodeDismissed = false
@@ -280,6 +308,13 @@ fun PlayerScreen(
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpDataSourceFactory))
             .build()
+    }
+
+    LaunchedEffect(prefs.defaultPlaybackSpeed) {
+        if (!hasUserOverriddenSpeed) {
+            playbackSpeed = prefs.defaultPlaybackSpeed
+            exoPlayer.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+        }
     }
 
     // Auto-enter PiP on Android 12+ when playing
@@ -363,11 +398,22 @@ fun PlayerScreen(
                 pendingSeekMs = 0L
                 currentPosMs = 0L
                 activePayload = nextPayload
-                currentStreamIndex = 0
-                isAutoQuality = false
+                currentStreamIndex = nextPayload.initialStreamIndex.coerceIn(
+                    0,
+                    (nextPayload.streams.size - 1).coerceAtLeast(0),
+                )
+                isAutoQuality = prefs.preferredQuality.equals("Auto", ignoreCase = true)
                 selectedAbrHeight = null
                 selectedEmbeddedSubTrack = null
-                selectedSidecarSubIndex = if (prefs.subtitleEnabled && nextPayload.subtitles.isNotEmpty()) 0 else -1
+                hasUserOverriddenSubtitle = false
+                autoAppliedAudioForUrl = null
+                autoAppliedSubForUrl = null
+                autoAppliedAbrForUrl = null
+                selectedSidecarSubIndex = PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
+                    subtitles = nextPayload.subtitles,
+                    enabled = prefs.subtitleEnabled,
+                    preferredSubtitleLanguage = prefs.subtitleLanguage,
+                )
             },
             onError = { errMsg -> playbackError = errMsg },
         )
@@ -512,6 +558,86 @@ fun PlayerScreen(
                     availableEmbeddedSubs = embeddedSubList
                 }
                 availableAbrHeights = videoHeights.sortedDescending()
+
+                val streamUrl = currentStream?.url
+                if (streamUrl != null &&
+                    autoAppliedAudioForUrl != streamUrl &&
+                    audioList.isNotEmpty()
+                ) {
+                    autoAppliedAudioForUrl = streamUrl
+                    if (!prefs.preferredAudioLanguage.equals("auto", ignoreCase = true)) {
+                        val matchedAudio = audioList.firstOrNull { track ->
+                            PlaybackPreferenceResolver.matchesLanguageLabel(
+                                track.label,
+                                prefs.preferredAudioLanguage,
+                                isAudio = true,
+                            ) || PlaybackPreferenceResolver.matchesLanguageLabel(
+                                track.details,
+                                prefs.preferredAudioLanguage,
+                                isAudio = true,
+                            )
+                        }
+                        if (matchedAudio != null && !matchedAudio.isSelected) {
+                            val group = tracks.groups.getOrNull(matchedAudio.groupIndex)?.mediaTrackGroup
+                            if (group != null) {
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setOverrideForType(
+                                        TrackSelectionOverride(group, matchedAudio.trackIndex)
+                                    )
+                                    .build()
+                            }
+                        }
+                    }
+                }
+
+                if (streamUrl != null &&
+                    autoAppliedSubForUrl != streamUrl &&
+                    !useExoFallbackSubtitle &&
+                    embeddedSubList.isNotEmpty()
+                ) {
+                    autoAppliedSubForUrl = streamUrl
+                    if (!hasUserOverriddenSubtitle &&
+                        prefs.subtitleEnabled &&
+                        activePayload.subtitles.isEmpty() &&
+                        selectedSidecarSubIndex < 0 &&
+                        selectedEmbeddedSubTrack == null
+                    ) {
+                        val matchedSub = embeddedSubList.firstOrNull { sub ->
+                            PlaybackPreferenceResolver.matchesLanguageLabel(
+                                sub.languageCode,
+                                prefs.subtitleLanguage,
+                                isAudio = false,
+                            ) || PlaybackPreferenceResolver.matchesLanguageLabel(
+                                sub.label,
+                                prefs.subtitleLanguage,
+                                isAudio = false,
+                            )
+                        } ?: embeddedSubList.firstOrNull()
+                        if (matchedSub != null) {
+                            selectedEmbeddedSubTrack = matchedSub.groupIndex to matchedSub.trackIndex
+                        }
+                    }
+                }
+
+                if (streamUrl != null &&
+                    autoAppliedAbrForUrl != streamUrl &&
+                    availableAbrHeights.size > 1
+                ) {
+                    autoAppliedAbrForUrl = streamUrl
+                    val prefRes = prefs.preferredQuality.filter { it.isDigit() }.toIntOrNull()
+                    if (!hasUserOverriddenQuality && prefRes != null) {
+                        val bestAbrHeight = availableAbrHeights.minByOrNull { abs(it - prefRes) }
+                        if (bestAbrHeight != null) {
+                            isAutoQuality = false
+                            selectedAbrHeight = bestAbrHeight
+                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                .buildUpon()
+                                .setMaxVideoSize(Int.MAX_VALUE, bestAbrHeight)
+                                .build()
+                        }
+                    }
+                }
 
                 val fmt = exoPlayer.videoFormat
                 if (fmt != null && fmt.width > 0 && fmt.height > 0) {
@@ -1135,6 +1261,7 @@ fun PlayerScreen(
             isSwitchingDub = isSwitchingDub,
             onSelectTrack = { track ->
                 showAudioSheet = false
+                autoAppliedAudioForUrl = currentStream?.url
                 val group = exoPlayer.currentTracks.groups.getOrNull(track.groupIndex)?.mediaTrackGroup
                 if (group != null) {
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -1154,7 +1281,14 @@ fun PlayerScreen(
                         pendingSeekMs = savedPos
                         currentPosMs = savedPos
                         activePayload = nextPayload
-                        currentStreamIndex = 0
+                        currentStreamIndex = nextPayload.initialStreamIndex.coerceIn(
+                            0,
+                            (nextPayload.streams.size - 1).coerceAtLeast(0),
+                        )
+                        isAutoQuality = prefs.preferredQuality.equals("Auto", ignoreCase = true)
+                        selectedAbrHeight = null
+                        autoAppliedAbrForUrl = null
+                        autoAppliedAudioForUrl = nextPayload.streams.getOrNull(currentStreamIndex)?.url
                         toastMessage = "Audio: ${dub.languageName}"
                     },
                     onError = { err ->
@@ -1179,11 +1313,13 @@ fun PlayerScreen(
             colorPreset = subtitleColorPreset,
             delayControlsSupported = selectedSidecarSubIndex >= 0 && selectedEmbeddedSubTrack == null && !useExoFallbackSubtitle,
             onSelectOff = {
+                hasUserOverriddenSubtitle = true
                 selectedSidecarSubIndex = -1
                 selectedEmbeddedSubTrack = null
                 showSubtitleSheet = false
             },
             onSelectSidecar = { idx ->
+                hasUserOverriddenSubtitle = true
                 if (useExoFallbackSubtitle) {
                     pendingSeekMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 }
@@ -1192,6 +1328,7 @@ fun PlayerScreen(
                 showSubtitleSheet = false
             },
             onSelectEmbedded = { emb ->
+                hasUserOverriddenSubtitle = true
                 selectedSidecarSubIndex = -1
                 selectedEmbeddedSubTrack = emb.groupIndex to emb.trackIndex
                 showSubtitleSheet = false
@@ -1211,6 +1348,7 @@ fun PlayerScreen(
     }
 
     fun applyQualityOption(option: QualityOption) {
+        hasUserOverriddenQuality = true
         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
         if (option.isAuto) {
             isAutoQuality = true
@@ -1265,6 +1403,7 @@ fun PlayerScreen(
         SpeedSheet(
             currentSpeed = playbackSpeed,
             onSelectSpeed = { spd ->
+                hasUserOverriddenSpeed = true
                 playbackSpeed = spd
                 exoPlayer.setPlaybackSpeed(spd)
             },

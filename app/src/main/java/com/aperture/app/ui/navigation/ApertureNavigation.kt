@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -15,13 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -34,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -60,11 +59,8 @@ enum class TopDestination(
     val icon: ImageVector,
 ) {
     HOME("home", "Home", Icons.Rounded.Home),
-    MOVIES("movies", "Movies", Icons.Rounded.Movie),
-    TV("tv", "TV", Icons.Rounded.Tv),
-    ANIME("anime", "Anime", Icons.Rounded.Animation),
     SEARCH("search", "Search", Icons.Rounded.Search),
-    LIBRARY("library", "Library", Icons.Rounded.Bookmark),
+    LIBRARY("library", "Saved", Icons.Rounded.Bookmark),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
 }
 
@@ -77,6 +73,16 @@ fun ApertureNavHost(
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = TopDestination.entries.any { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
+    }
+
+    fun navigateToTopDestination(dest: TopDestination) {
+        navController.navigate(dest.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     fun navigateToDetails(id: String, detailPath: String, title: String = "") {
@@ -92,15 +98,7 @@ fun ApertureNavHost(
             if (showBottomBar) {
                 ApertureGlassNavigationBar(
                     selectedRoute = currentDestination?.route,
-                    onSelect = { dest ->
-                        navController.navigate(dest.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onSelect = ::navigateToTopDestination,
                 )
             }
         },
@@ -118,30 +116,7 @@ fun ApertureNavHost(
                     sectionTitle = "Home",
                     onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
                     onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
-                )
-            }
-            composable(TopDestination.MOVIES.route) {
-                HomeScreen(
-                    tabId = MediaApiConfig.TabId.MOVIE,
-                    sectionTitle = "Movies",
-                    onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
-                    onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
-                )
-            }
-            composable(TopDestination.TV.route) {
-                HomeScreen(
-                    tabId = MediaApiConfig.TabId.TV_SERIES,
-                    sectionTitle = "TV Shows",
-                    onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
-                    onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
-                )
-            }
-            composable(TopDestination.ANIME.route) {
-                HomeScreen(
-                    tabId = MediaApiConfig.TabId.ANIME,
-                    sectionTitle = "Anime",
-                    onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
-                    onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
+                    onSearchClick = { navigateToTopDestination(TopDestination.SEARCH) },
                 )
             }
             composable(TopDestination.SEARCH.route) {
@@ -222,6 +197,7 @@ private fun ApertureGlassNavigationBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (selected) ApertureColors.CharcoalElevated else Color.Transparent
@@ -242,9 +218,10 @@ private fun ApertureGlassNavigationBar(
                                 indication = null,
                                 onClick = { onSelect(dest) },
                             )
+                            .testTag("nav_${dest.route}")
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = dest.icon,
@@ -252,15 +229,13 @@ private fun ApertureGlassNavigationBar(
                             tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                             modifier = Modifier.size(21.dp),
                         )
-                        if (selected) {
-                            Text(
-                                text = dest.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.AccentWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = dest.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
