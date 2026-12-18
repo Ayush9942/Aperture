@@ -38,6 +38,21 @@ object LocalGenreCatalog {
         "Western",
     )
 
+    val homeStructureTitles: List<String> = listOf(
+        "Bollywood",
+        "South Indian",
+        "Hollywood",
+        "Indian Drama",
+        "Top Anime",
+        "Original K-Dramas",
+        "Original C-Dramas",
+        "Original Western TV",
+        "Popular Movies",
+        "Popular TV Shows",
+        "Popular Anime Series",
+        "Documentaries",
+    )
+
     fun filterChipsForTab(tabId: MediaApiConfig.TabId): List<String> = when (tabId) {
         MediaApiConfig.TabId.ALL -> allGenres
         MediaApiConfig.TabId.MOVIE -> listOf(

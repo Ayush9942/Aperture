@@ -1,5 +1,10 @@
 package com.aperture.app.ui.screens.home
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,15 +68,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
+import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.MediaHorizontalRow
-import com.aperture.app.ui.components.SkeletonCatalogRows
-import com.aperture.app.ui.components.SkeletonHomeFeed
+import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,22 +98,33 @@ fun HomeScreen(
     val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
         (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty())
 
+    val remainingStructureTitles = remember(uiState.feed, uiState.isRefreshing, uiState.isLoading, tabId) {
+        if (tabId == MediaApiConfig.TabId.ALL && (uiState.isLoading || uiState.isRefreshing)) {
+            val loadedTitles = uiState.feed?.sections?.map { it.title.lowercase() }?.toSet().orEmpty()
+            LocalGenreCatalog.homeStructureTitles.filter { it.lowercase() !in loadedTitles }
+        } else {
+            emptyList()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ApertureColors.PureBlack),
     ) {
         when {
-            uiState.isLoading && uiState.feed == null && !hasLocalHomeContent -> {
-                SkeletonHomeFeed(modifier = Modifier.statusBarsPadding())
-            }
-            uiState.error != null && uiState.feed == null && !hasLocalHomeContent -> {
+            uiState.error != null && uiState.feed == null && !hasLocalHomeContent && !uiState.isLoading && !uiState.isRefreshing -> {
                 ErrorStateView(
                     message = uiState.error ?: "Failed to load feed",
                     onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
                 )
             }
-            uiState.feed != null && uiState.feed!!.featuredBanners.isEmpty() && uiState.feed!!.sections.isEmpty() && !hasLocalHomeContent -> {
+            uiState.feed != null &&
+                uiState.feed!!.featuredBanners.isEmpty() &&
+                uiState.feed!!.sections.isEmpty() &&
+                !hasLocalHomeContent &&
+                !uiState.isLoading &&
+                !uiState.isRefreshing -> {
                 ErrorStateView(
                     message = "No titles returned for $sectionTitle. Check connection or retry.",
                     onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
@@ -133,6 +151,12 @@ fun HomeScreen(
                                     onSearchClick = onSearchClick,
                                 )
                             }
+                        } else if (uiState.isLoading || uiState.isRefreshing) {
+                            item(key = "hero_structure_skeleton") {
+                                HeroBannerSkeleton(
+                                    onSearchClick = onSearchClick,
+                                )
+                            }
                         } else {
                             item(key = "top_header") {
                                 Row(
@@ -144,20 +168,16 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     ApertureBrandMark()
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        if (uiState.isLoading) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                color = ApertureColors.AccentWhite,
-                                                strokeWidth = 2.dp,
-                                            )
-                                        }
-                                        HomeSearchPillButton(onClick = onSearchClick)
-                                    }
+                                    HomeSearchPillButton(onClick = onSearchClick)
                                 }
+                            }
+                        }
+
+                        if (uiState.isLoading || uiState.isRefreshing) {
+                            item(key = "home_refresh_banner") {
+                                HomeRefreshingBanner(
+                                    onRefreshClick = { viewModel.loadTab(tabId, forceRefresh = true) },
+                                )
                             }
                         }
 
@@ -310,11 +330,16 @@ fun HomeScreen(
                                         onItemClick = onMediaClick,
                                     )
                                 }
-                            } else if (uiState.isLoading) {
-                                item(key = "inline_catalog_skeleton") {
-                                    SkeletonCatalogRows(rowCount = 2)
+                            }
+
+                            if (remainingStructureTitles.isNotEmpty()) {
+                                items(
+                                    items = remainingStructureTitles,
+                                    key = { title -> "${tabId.value}_structure_$title" },
+                                ) { structureTitle ->
+                                    SkeletonStructuredRow(title = structureTitle)
                                 }
-                            } else if (uiState.error != null) {
+                            } else if (feed == null && uiState.error != null) {
                                 item(key = "inline_catalog_error") {
                                     InlineErrorRetryCard(
                                         message = uiState.error ?: "Failed to load catalog",
@@ -491,6 +516,96 @@ private fun FeaturedBannerPager(
                             ),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBannerSkeleton(
+    onSearchClick: () -> Unit,
+) {
+    val transition = rememberInfiniteTransition(label = "hero_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hero_skeleton_alpha",
+    )
+    val shimmer = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(440.dp)
+            .background(shimmer),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.55f),
+                        0.4f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.72f),
+                        1.0f to ApertureColors.PureBlack,
+                    )
+                ),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ApertureBrandMark()
+            HomeSearchPillButton(onClick = onSearchClick)
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(140.dp)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.16f)),
+            )
+            Box(
+                modifier = Modifier
+                    .width(230.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 132.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.24f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 112.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, ApertureColors.GlassBorder, RoundedCornerShape(12.dp)),
+                )
             }
         }
     }

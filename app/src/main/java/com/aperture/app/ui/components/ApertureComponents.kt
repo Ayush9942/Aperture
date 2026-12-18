@@ -31,8 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -456,48 +459,163 @@ fun ErrorStateView(
 }
 
 @Composable
-fun SkeletonCatalogRows(
-    rowCount: Int = 2,
+fun HomeRefreshingBanner(
+    onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "inline_skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "inline_skeleton_alpha",
-    )
-    val shimmerColor = ApertureColors.CharcoalElevated.copy(alpha = alpha)
-
-    Column(
+    GlassPanel(
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp)
+            .testTag("home_refresh_banner"),
     ) {
-        repeat(rowCount) {
-            Box(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
                 modifier = Modifier
-                    .width(150.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerColor),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .width(120.dp)
-                            .height(175.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(shimmerColor)
-                            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = ApertureColors.AccentWhite,
+                    strokeWidth = 2.dp,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Refreshing page to get exact new content…",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ApertureColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Updating live catalog rows",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+            Surface(
+                onClick = onRefreshClick,
+                shape = RoundedCornerShape(50),
+                color = ApertureColors.CharcoalElevated,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
+                    .testTag("home_refresh_banner_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh page",
+                        tint = ApertureColors.AccentWhite,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Refresh",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ApertureColors.TextPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SkeletonStructuredRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    posterCount: Int = 5,
+) {
+    val transition = rememberInfiniteTransition(label = "structured_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "structured_skeleton_alpha",
+    )
+    val shimmerColor = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = ApertureColors.TextPrimary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = false,
+        ) {
+            items(posterCount) {
+                Column(modifier = Modifier.width(128.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.67f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(shimmerColor)
+                            .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(shimmerColor),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(shimmerColor.copy(alpha = alpha * 0.75f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SkeletonCatalogRows(
+    rowCount: Int = 2,
+    sectionTitles: List<String> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    val titles = if (sectionTitles.isNotEmpty()) {
+        sectionTitles
+    } else {
+        List(rowCount) { idx -> if (idx == 0) "Bollywood" else "Popular Movies" }
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        titles.forEach { title ->
+            SkeletonStructuredRow(title = title)
         }
     }
 }
