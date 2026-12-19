@@ -45,8 +45,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.screens.details.DetailsScreen
 import com.aperture.app.ui.screens.home.HomeScreen
 import com.aperture.app.ui.screens.library.LibraryScreen
@@ -69,6 +71,7 @@ enum class TopDestination(
 @Composable
 fun ApertureNavHost(
     playbackSessionHolder: PlaybackSessionHolder,
+    accountSession: AccountSessionState = AccountSessionState(),
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -101,6 +104,7 @@ fun ApertureNavHost(
             if (showBottomBar) {
                 ApertureGlassNavigationBar(
                     selectedRoute = currentDestination?.route,
+                    accountSession = accountSession,
                     onSelect = ::navigateToTopDestination,
                 )
             }
@@ -187,6 +191,7 @@ fun ApertureNavHost(
 @Composable
 private fun ApertureGlassNavigationBar(
     selectedRoute: String?,
+    accountSession: AccountSessionState,
     onSelect: (TopDestination) -> Unit,
 ) {
     Box(
@@ -239,14 +244,29 @@ private fun ApertureGlassNavigationBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(
-                            imageVector = dest.icon,
-                            contentDescription = dest.label,
-                            tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
-                            modifier = Modifier.size(21.dp),
-                        )
+                        if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                            ProfileAvatar(
+                                avatarData = accountSession.effectiveAvatar,
+                                name = accountSession.effectiveDisplayName,
+                                accentColorHex = accountSession.effectiveAccentHex,
+                                size = 23.dp,
+                                showBorder = selected,
+                                contentDescriptionText = "Profile and Settings",
+                            )
+                        } else {
+                            Icon(
+                                imageVector = dest.icon,
+                                contentDescription = dest.label,
+                                tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
                         Text(
-                            text = dest.label,
+                            text = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                                accountSession.effectiveDisplayName.substringBefore(' ').take(10)
+                            } else {
+                                dest.label
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                             maxLines = 1,

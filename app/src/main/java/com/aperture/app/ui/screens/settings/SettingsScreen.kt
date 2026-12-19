@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -100,11 +101,13 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
     val logContent by viewModel.logContent.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     var showAddProviderDialog by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -143,6 +146,20 @@ fun SettingsScreen(
                     color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                 )
             }
+        }
+
+        // Optional Account & Multiple Watching Profiles
+        item {
+            AccountSection(
+                session = accountSession,
+                onSignInClick = { viewModel.signInWithGoogle(context) },
+                onSignOutClick = { viewModel.signOut(context) },
+                onSyncNow = viewModel::syncNow,
+                onSelectProfile = viewModel::selectProfile,
+                onCreateProfile = viewModel::createProfile,
+                onUpdateProfile = viewModel::updateProfile,
+                onDeleteProfile = viewModel::deleteProfile,
+            )
         }
 
         // Playback Preferences

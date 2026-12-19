@@ -129,4 +129,23 @@ class LibraryRepository @Inject constructor(
     suspend fun clearSearchHistory() {
         recentSearchDao.clearAll()
     }
+
+    suspend fun getAllLibraryItems(): List<LibraryItemEntity> = libraryDao.getAllItems()
+
+    suspend fun getAllWatchHistory(): List<WatchProgressEntity> = watchProgressDao.getAllHistory()
+
+    suspend fun upsertCloudLibraryItem(item: LibraryItemEntity) {
+        val existing = libraryDao.getItem(item.subjectId)
+        if (existing == null || item.addedAtMs >= existing.addedAtMs) {
+            libraryDao.upsert(item)
+            libraryDao.cleanupIfEmpty(item.subjectId)
+        }
+    }
+
+    suspend fun upsertCloudProgress(progress: WatchProgressEntity) {
+        val existing = watchProgressDao.getProgress(progress.key)
+        if (existing == null || progress.lastWatchedAtMs >= existing.lastWatchedAtMs) {
+            watchProgressDao.upsert(progress)
+        }
+    }
 }

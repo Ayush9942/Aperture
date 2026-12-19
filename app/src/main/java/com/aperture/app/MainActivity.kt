@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.navigation.ApertureNavHost
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var appLifecycleCoordinator: AppLifecycleCoordinator
+
+    @Inject
+    lateinit var accountRepository: AccountRepository
 
     private var wasStopped = false
 
@@ -66,6 +70,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by startupViewModel.preferences.collectAsStateWithLifecycle()
             val startupState by startupViewModel.startupState.collectAsStateWithLifecycle()
+            val accountSession by accountRepository.sessionState.collectAsStateWithLifecycle()
 
             ApertureTheme(amoledBlack = prefs.amoledBlackMode) {
                 if (!startupState.isInitialized) {
@@ -94,7 +99,10 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     CompositionLocalProvider(LocalAllowNsfw provides prefs.allowNsfwContent) {
-                        ApertureNavHost(playbackSessionHolder = playbackSessionHolder)
+                        ApertureNavHost(
+                            playbackSessionHolder = playbackSessionHolder,
+                            accountSession = accountSession,
+                        )
                     }
                 }
             }

@@ -97,6 +97,9 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: LibraryItemEntity)
 
+    @Query("SELECT * FROM library_items")
+    suspend fun getAllItems(): List<LibraryItemEntity>
+
     @Query("DELETE FROM library_items WHERE subjectId = :subjectId AND inWatchlist = 0 AND isFavorite = 0")
     suspend fun cleanupIfEmpty(subjectId: String)
 }
@@ -123,6 +126,9 @@ interface WatchProgressDao {
 
     @Query("DELETE FROM watch_progress WHERE `key` = :key")
     suspend fun delete(key: String)
+
+    @Query("SELECT * FROM watch_progress")
+    suspend fun getAllHistory(): List<WatchProgressEntity>
 
     @Query("DELETE FROM watch_progress")
     suspend fun clearAll()

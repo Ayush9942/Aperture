@@ -4,12 +4,17 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aperture.app.R
 import com.aperture.app.data.local.ApertureDatabase
 import com.aperture.app.data.local.DownloadDao
 import com.aperture.app.data.local.LibraryDao
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.RecentSearchDao
 import com.aperture.app.data.local.WatchProgressDao
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -112,4 +117,13 @@ object AppModule {
 
     @Provides
     fun provideDownloadDao(db: ApertureDatabase): DownloadDao = db.downloadDao()
+
+    @Provides
+    @Singleton
+    fun provideFirebaseAuth(): FirebaseAuth = Firebase.auth
+
+    @Provides
+    @Singleton
+    fun provideFirebaseFirestore(@ApplicationContext context: Context): FirebaseFirestore =
+        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
 }

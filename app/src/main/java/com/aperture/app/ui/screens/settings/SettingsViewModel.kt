@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
+import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.cloud.AccountSessionState
+import com.aperture.app.data.cloud.WatchProfile
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.UserPreferencesRepository
@@ -30,8 +33,11 @@ class SettingsViewModel @Inject constructor(
     private val providerManager: PlaybackProviderManager,
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
+    private val accountRepository: AccountRepository,
     private val appLogger: AppLogger,
 ) : ViewModel() {
+
+    val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
@@ -189,6 +195,45 @@ class SettingsViewModel @Inject constructor(
 
     fun removeProvider(id: String) = viewModelScope.launch {
         providerManager.removeProvider(id)
+    }
+
+    fun signInWithGoogle(activityContext: Context) = viewModelScope.launch {
+        accountRepository.signInWithGoogle(activityContext)
+    }
+
+    fun signOut(activityContext: Context) = viewModelScope.launch {
+        accountRepository.signOut(activityContext)
+    }
+
+    fun syncNow() = viewModelScope.launch {
+        accountRepository.syncNow()
+    }
+
+    fun selectProfile(profileId: String) = viewModelScope.launch {
+        accountRepository.selectActiveProfile(profileId)
+    }
+
+    fun createProfile(
+        name: String,
+        avatarData: String,
+        accentColorHex: String,
+        kidsProfile: Boolean,
+    ) = viewModelScope.launch {
+        accountRepository.createProfile(name, avatarData, accentColorHex, kidsProfile)
+    }
+
+    fun updateProfile(
+        profile: WatchProfile,
+        name: String,
+        avatarData: String,
+        accentColorHex: String,
+        kidsProfile: Boolean,
+    ) = viewModelScope.launch {
+        accountRepository.updateProfile(profile, name, avatarData, accentColorHex, kidsProfile)
+    }
+
+    fun deleteProfile(profileId: String) = viewModelScope.launch {
+        accountRepository.deleteProfile(profileId)
     }
 
     private fun dirSize(dir: File?): Long {

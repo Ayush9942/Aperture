@@ -1,0 +1,186 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidAvatarValue(val) {
+      return val is string &&
+        val.size() <= 120000 &&
+        (val == '' ||
+         val.matches('^https://.*') ||
+         val.matches('^data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoUrl' in data) || isValidAvatarValue(data.photoUrl)) &&
+        (!('activeProfileId' in data) || (data.activeProfileId is string && (data.activeProfileId == '' || isValidId(data.activeProfileId)))) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+        (!('avatarData' in data) || isValidAvatarValue(data.avatarData)) &&
+        (!('accentColorHex' in data) || (data.accentColorHex is string && data.accentColorHex.size() <= 16)) &&
+        data.kidsProfile is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudLibraryItem(data, userId, profileId) {
+      return data.userId is string && data.userId == userId &&
+        data.profileId is string && data.profileId == profileId &&
+        data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 128 &&
+        isValidOptionalString(data, 'detailPath', 300) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'posterUrl', 1000) &&
+        isValidOptionalString(data, 'backdropUrl', 1000) &&
+        isValidOptionalString(data, 'releaseYear', 20) &&
+        isValidOptionalString(data, 'rating', 20) &&
+        data.categoryValue is int && data.categoryValue >= 0 && data.categoryValue <= 100 &&
+        isValidOptionalString(data, 'genresCsv', 500) &&
+        data.inWatchlist is bool &&
+        data.favorite is bool &&
+        data.addedAtMs is int && data.addedAtMs >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudWatchProgress(data, userId, profileId) {
+      return data.userId is string && data.userId == userId &&
+        data.profileId is string && data.profileId == profileId &&
+        data.progressKey is string && data.progressKey.size() >= 1 && data.progressKey.size() <= 160 &&
+        data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 128 &&
+        isValidOptionalString(data, 'detailPath', 300) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'posterUrl', 1000) &&
+        isValidOptionalString(data, 'backdropUrl', 1000) &&
+        data.categoryValue is int && data.categoryValue >= 0 && data.categoryValue <= 100 &&
+        data.season is int && data.season >= 0 && data.season <= 500 &&
+        data.episode is int && data.episode >= 0 && data.episode <= 5000 &&
+        data.positionMs is int && data.positionMs >= 0 &&
+        data.durationMs is int && data.durationMs >= 0 &&
+        data.lastWatchedAtMs is int && data.lastWatchedAtMs >= 0 &&
+        data.completed is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'activeProfileId', 'createdAt', 'updatedAt']);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeProfileId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /profiles/{profileId} {
+        allow get: if isOwner(userId) && isValidId(profileId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(profileId) &&
+          isValidWatchProfile(incoming(), userId) &&
+          incoming().keys().hasAll(['userId', 'name', 'kidsProfile', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'avatarData', 'accentColorHex', 'kidsProfile', 'createdAt', 'updatedAt']);
+
+        allow update: if isOwner(userId) &&
+          isValidId(profileId) &&
+          isValidWatchProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarData', 'accentColorHex', 'kidsProfile', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(profileId);
+
+        match /library/{subjectId} {
+          allow get: if isOwner(userId) && isValidId(profileId) && isValidId(subjectId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(profileId) &&
+            isValidId(subjectId) &&
+            isValidCloudLibraryItem(incoming(), userId, profileId) &&
+            incoming().keys().hasAll(['userId', 'profileId', 'subjectId', 'title', 'categoryValue', 'inWatchlist', 'favorite', 'addedAtMs', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['userId', 'profileId', 'subjectId', 'detailPath', 'title', 'posterUrl', 'backdropUrl', 'releaseYear', 'rating', 'categoryValue', 'genresCsv', 'inWatchlist', 'favorite', 'addedAtMs', 'createdAt', 'updatedAt']);
+
+          allow update: if isOwner(userId) &&
+            isValidId(profileId) &&
+            isValidId(subjectId) &&
+            isValidCloudLibraryItem(incoming(), userId, profileId) &&
+            incoming().userId == existing().userId &&
+            incoming().profileId == existing().profileId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['detailPath', 'title', 'posterUrl', 'backdropUrl', 'releaseYear', 'rating', 'categoryValue', 'genresCsv', 'inWatchlist', 'favorite', 'addedAtMs', 'updatedAt']);
+
+          allow delete: if isOwner(userId) && isValidId(profileId) && isValidId(subjectId);
+        }
+
+        match /progress/{progressId} {
+          allow get: if isOwner(userId) && isValidId(profileId) && isValidId(progressId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(profileId) &&
+            isValidId(progressId) &&
+            isValidCloudWatchProgress(incoming(), userId, profileId) &&
+            incoming().keys().hasAll(['userId', 'profileId', 'progressKey', 'subjectId', 'title', 'categoryValue', 'season', 'episode', 'positionMs', 'durationMs', 'lastWatchedAtMs', 'completed', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['userId', 'profileId', 'progressKey', 'subjectId', 'detailPath', 'title', 'posterUrl', 'backdropUrl', 'categoryValue', 'season', 'episode', 'positionMs', 'durationMs', 'lastWatchedAtMs', 'completed', 'createdAt', 'updatedAt']);
+
+          allow update: if isOwner(userId) &&
+            isValidId(profileId) &&
+            isValidId(progressId) &&
+            isValidCloudWatchProgress(incoming(), userId, profileId) &&
+            incoming().userId == existing().userId &&
+            incoming().profileId == existing().profileId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['detailPath', 'title', 'posterUrl', 'backdropUrl', 'categoryValue', 'season', 'episode', 'positionMs', 'durationMs', 'lastWatchedAtMs', 'completed', 'updatedAt']);
+
+          allow delete: if isOwner(userId) && isValidId(profileId) && isValidId(progressId);
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Root account metadata for a signed-in Aperture user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the account owner." },
+        "displayName": { "type": "string", "description": "Account display name." },
+        "photoUrl": { "type": "string", "description": "HTTPS avatar URL or compressed JPEG/PNG data URI." },
+        "activeProfileId": { "type": "string", "description": "Currently selected watching profile ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "WatchProfile": {
+      "title": "WatchProfile",
+      "description": "Individual watching profile belonging to a user account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Profile display name (1-30 chars)." },
+        "avatarData": { "type": "string", "description": "Optional HTTPS URL or compressed JPEG/PNG base64 data URI." },
+        "accentColorHex": { "type": "string", "description": "Optional fallback avatar background hex color." },
+        "kidsProfile": { "type": "boolean", "description": "Whether this profile is a kids profile." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "kidsProfile", "createdAt", "updatedAt"]
+    },
+    "CloudLibraryItem": {
+      "title": "CloudLibraryItem",
+      "description": "Watchlist or favorite entry scoped to a watching profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "profileId": { "type": "string", "description": "Parent watching profile ID." },
+        "subjectId": { "type": "string", "description": "Media subject ID." },
+        "detailPath": { "type": "string", "description": "Optional provider detail slug." },
+        "title": { "type": "string", "description": "Media title." },
+        "posterUrl": { "type": "string", "description": "Poster image URL." },
+        "backdropUrl": { "type": "string", "description": "Backdrop image URL." },
+        "releaseYear": { "type": "string", "description": "Release year label." },
+        "rating": { "type": "string", "description": "Rating string." },
+        "categoryValue": { "type": "integer", "description": "MediaCategory numeric value." },
+        "genresCsv": { "type": "string", "description": "Comma-separated genre names." },
+        "inWatchlist": { "type": "boolean", "description": "Whether title is in watchlist." },
+        "favorite": { "type": "boolean", "description": "Whether title is favorited." },
+        "addedAtMs": { "type": "integer", "description": "Client epoch millis when saved." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "profileId", "subjectId", "title", "categoryValue", "inWatchlist", "favorite", "addedAtMs", "createdAt", "updatedAt"]
+    },
+    "CloudWatchProgress": {
+      "title": "CloudWatchProgress",
+      "description": "Watch progress and history record scoped to a watching profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "profileId": { "type": "string", "description": "Parent watching profile ID." },
+        "progressKey": { "type": "string", "description": "Logical key subjectId:season:episode." },
+        "subjectId": { "type": "string", "description": "Media subject ID." },
+        "detailPath": { "type": "string", "description": "Optional provider detail slug." },
+        "title": { "type": "string", "description": "Media title." },
+        "posterUrl": { "type": "string", "description": "Poster image URL." },
+        "backdropUrl": { "type": "string", "description": "Backdrop image URL." },
+        "categoryValue": { "type": "integer", "description": "MediaCategory numeric value." },
+        "season": { "type": "integer", "description": "Season number (0 for movies)." },
+        "episode": { "type": "integer", "description": "Episode number (0 for movies)." },
+        "positionMs": { "type": "integer", "description": "Playback position in milliseconds." },
+        "durationMs": { "type": "integer", "description": "Total duration in milliseconds." },
+        "lastWatchedAtMs": { "type": "integer", "description": "Client epoch millis when last watched." },
+        "completed": { "type": "boolean", "description": "Whether playback completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "profileId", "progressKey", "subjectId", "title", "categoryValue", "season", "episode", "positionMs", "durationMs", "lastWatchedAtMs", "completed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Account metadata and active profile pointer for each authenticated user."
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/WatchProfile" },
+      "description": "Multiple watching profiles belonging to one user account."
+    },
+    "/users/{userId}/profiles/{profileId}/library/{subjectId}": {
+      "schema": { "$ref": "#/entities/CloudLibraryItem" },
+      "description": "Synced watchlist and favorite titles per watching profile."
+    },
+    "/users/{userId}/profiles/{profileId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/CloudWatchProgress" },
+      "description": "Synced watch progress and history per watching profile."
+    }
+  }
+}
