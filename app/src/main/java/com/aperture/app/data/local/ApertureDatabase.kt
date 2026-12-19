@@ -10,9 +10,12 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "library_items")
+@Entity(
+    tableName = "library_items",
+    primaryKeys = ["profileId", "subjectId"],
+)
 data class LibraryItemEntity(
-    @PrimaryKey val subjectId: String,
+    val subjectId: String,
     val detailPath: String = "",
     val title: String,
     val posterUrl: String,
@@ -24,11 +27,15 @@ data class LibraryItemEntity(
     val inWatchlist: Boolean = false,
     val isFavorite: Boolean = false,
     val addedAtMs: Long = System.currentTimeMillis(),
+    val profileId: String = "local",
 )
 
-@Entity(tableName = "watch_progress")
+@Entity(
+    tableName = "watch_progress",
+    primaryKeys = ["profileId", "key"],
+)
 data class WatchProgressEntity(
-    @PrimaryKey val key: String, // "$subjectId:$season:$episode"
+    val key: String, // "$subjectId:$season:$episode"
     val subjectId: String,
     val detailPath: String = "",
     val title: String,
@@ -41,6 +48,7 @@ data class WatchProgressEntity(
     val durationMs: Long,
     val lastWatchedAtMs: Long = System.currentTimeMillis(),
     val completed: Boolean = false,
+    val profileId: String = "local",
 )
 
 @Entity(tableName = "providers")
@@ -53,10 +61,14 @@ data class ProviderEntity(
     val priority: Int = 0,
 )
 
-@Entity(tableName = "recent_searches")
+@Entity(
+    tableName = "recent_searches",
+    primaryKeys = ["profileId", "query"],
+)
 data class RecentSearchEntity(
-    @PrimaryKey val query: String,
+    val query: String,
     val timestampMs: Long = System.currentTimeMillis(),
+    val profileId: String = "local",
 )
 
 @Entity(tableName = "downloads")
@@ -82,56 +94,62 @@ data class DownloadEntity(
 
 @Dao
 interface LibraryDao {
-    @Query("SELECT * FROM library_items WHERE inWatchlist = 1 ORDER BY addedAtMs DESC")
-    fun observeWatchlist(): Flow<List<LibraryItemEntity>>
+    @Query("SELECT * FROM library_items WHERE profileId = :profileId AND inWatchlist = 1 ORDER BY addedAtMs DESC")
+    fun observeWatchlist(profileId: String): Flow<List<LibraryItemEntity>>
 
-    @Query("SELECT * FROM library_items WHERE isFavorite = 1 ORDER BY addedAtMs DESC")
-    fun observeFavorites(): Flow<List<LibraryItemEntity>>
+    @Query("SELECT * FROM library_items WHERE profileId = :profileId AND isFavorite = 1 ORDER BY addedAtMs DESC")
+    fun observeFavorites(profileId: String): Flow<List<LibraryItemEntity>>
 
-    @Query("SELECT * FROM library_items WHERE subjectId = :subjectId LIMIT 1")
-    fun observeItem(subjectId: String): Flow<LibraryItemEntity?>
+    @Query("SELECT * FROM library_items WHERE profileId = :profileId AND subjectId = :subjectId LIMIT 1")
+    fun observeItem(profileId: String, subjectId: String): Flow<LibraryItemEntity?>
 
-    @Query("SELECT * FROM library_items WHERE subjectId = :subjectId LIMIT 1")
-    suspend fun getItem(subjectId: String): LibraryItemEntity?
+    @Query("SELECT * FROM library_items WHERE profileId = :profileId AND subjectId = :subjectId LIMIT 1")
+    suspend fun getItem(profileId: String, subjectId: String): LibraryItemEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: LibraryItemEntity)
 
-    @Query("SELECT * FROM library_items")
-    suspend fun getAllItems(): List<LibraryItemEntity>
+    @Query("SELECT * FROM library_items WHERE profileId = :profileId")
+    suspend fun getAllItemsForProfile(profileId: String): List<LibraryItemEntity>
 
-    @Query("DELETE FROM library_items WHERE subjectId = :subjectId AND inWatchlist = 0 AND isFavorite = 0")
-    suspend fun cleanupIfEmpty(subjectId: String)
+    @Query("DELETE FROM library_items WHERE profileId = :profileId AND subjectId = :subjectId AND inWatchlist = 0 AND isFavorite = 0")
+    suspend fun cleanupIfEmpty(profileId: String, subjectId: String)
+
+    @Query("DELETE FROM library_items WHERE profileId = :profileId AND subjectId = :subjectId")
+    suspend fun deleteItem(profileId: String, subjectId: String)
+
+    @Query("DELETE FROM library_items WHERE profileId = :profileId")
+    suspend fun clearAllForProfile(profileId: String)
 }
 
 @Dao
 interface WatchProgressDao {
-    @Query("SELECT * FROM watch_progress ORDER BY lastWatchedAtMs DESC")
-    fun observeAllHistory(): Flow<List<WatchProgressEntity>>
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId ORDER BY lastWatchedAtMs DESC")
+    fun observeAllHistory(profileId: String): Flow<List<WatchProgressEntity>>
 
-    @Query("SELECT * FROM watch_progress WHERE completed = 0 AND positionMs > 5000 ORDER BY lastWatchedAtMs DESC LIMIT 20")
-    fun observeContinueWatching(): Flow<List<WatchProgressEntity>>
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND completed = 0 AND positionMs > 5000 ORDER BY lastWatchedAtMs DESC LIMIT 20")
+    fun observeContinueWatching(profileId: String): Flow<List<WatchProgressEntity>>
 
-    @Query("SELECT * FROM watch_progress WHERE subjectId = :subjectId ORDER BY lastWatchedAtMs DESC LIMIT 1")
-    fun observeLatestForSubject(subjectId: String): Flow<WatchProgressEntity?>
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND subjectId = :subjectId ORDER BY lastWatchedAtMs DESC LIMIT 1")
+    fun observeLatestForSubject(profileId: String, subjectId: String): Flow<WatchProgressEntity?>
 
-    @Query("SELECT * FROM watch_progress WHERE subjectId = :subjectId")
-    fun observeAllEpisodesForSubject(subjectId: String): Flow<List<WatchProgressEntity>>
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND subjectId = :subjectId")
+    fun observeAllEpisodesForSubject(profileId: String, subjectId: String): Flow<List<WatchProgressEntity>>
 
-    @Query("SELECT * FROM watch_progress WHERE `key` = :key LIMIT 1")
-    suspend fun getProgress(key: String): WatchProgressEntity?
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND `key` = :key LIMIT 1")
+    suspend fun getProgress(profileId: String, key: String): WatchProgressEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: WatchProgressEntity)
 
-    @Query("DELETE FROM watch_progress WHERE `key` = :key")
-    suspend fun delete(key: String)
+    @Query("DELETE FROM watch_progress WHERE profileId = :profileId AND `key` = :key")
+    suspend fun delete(profileId: String, key: String)
 
-    @Query("SELECT * FROM watch_progress")
-    suspend fun getAllHistory(): List<WatchProgressEntity>
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId")
+    suspend fun getAllHistoryForProfile(profileId: String): List<WatchProgressEntity>
 
-    @Query("DELETE FROM watch_progress")
-    suspend fun clearAll()
+    @Query("DELETE FROM watch_progress WHERE profileId = :profileId")
+    suspend fun clearAllForProfile(profileId: String)
 }
 
 @Dao
@@ -157,14 +175,17 @@ interface ProviderDao {
 
 @Dao
 interface RecentSearchDao {
-    @Query("SELECT * FROM recent_searches ORDER BY timestampMs DESC LIMIT 12")
-    fun observeRecent(): Flow<List<RecentSearchEntity>>
+    @Query("SELECT * FROM recent_searches WHERE profileId = :profileId ORDER BY timestampMs DESC LIMIT 12")
+    fun observeRecent(profileId: String): Flow<List<RecentSearchEntity>>
+
+    @Query("SELECT * FROM recent_searches WHERE profileId = :profileId ORDER BY timestampMs DESC LIMIT 30")
+    suspend fun getAllForProfile(profileId: String): List<RecentSearchEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: RecentSearchEntity)
 
-    @Query("DELETE FROM recent_searches")
-    suspend fun clearAll()
+    @Query("DELETE FROM recent_searches WHERE profileId = :profileId")
+    suspend fun clearAllForProfile(profileId: String)
 }
 
 @Dao
@@ -190,7 +211,7 @@ interface DownloadDao {
         RecentSearchEntity::class,
         DownloadEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class ApertureDatabase : RoomDatabase() {

@@ -9,7 +9,7 @@ This document describes the architecture, file layout, data flow, Firebase integ
 - **Language & UI**: Kotlin, Jetpack Compose, Material 3 (black-first `#000000` / `#0A0A0A` / charcoal surfaces with translucent glass panels)
 - **DI**: Hilt (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`)
 - **Networking**: OkHttp + `kotlinx.serialization`
-- **Local Persistence**: Room (`ApertureDatabase`, version `3`, `MIGRATION_2_3`) + DataStore Preferences (`UserPreferencesRepository`)
+- **Local Persistence**: Room (`ApertureDatabase`, version `4`, `MIGRATION_2_3`, `MIGRATION_3_4` with per-profile isolation) + DataStore Preferences (`UserPreferencesRepository`)
 - **Cloud Auth & Sync (Optional)**: Firebase BoM `34.0.0`, Firebase Auth (`Google Sign-In` via Jetpack Credential Manager `GetSignInWithGoogleOption`), Cloud Firestore (named database via `R.string.firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml`)
 - **Media Playback & Downloads**: AndroidX Media3 (`ExoPlayer`, HLS, DASH, `DefaultDataSource` + `OkHttpDataSource`), playable PiP with `RemoteAction`s, Android `DownloadManager` saving to public `Downloads/Aperture/<Title>/`
 - **Image Loading**: Coil (`ApertureApp` implements `ImageLoaderFactory`)

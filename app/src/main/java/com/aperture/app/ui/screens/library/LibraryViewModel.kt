@@ -2,6 +2,7 @@ package com.aperture.app.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.download.DownloadItemUi
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.LibraryItemEntity
@@ -29,7 +30,13 @@ class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val downloadManager: MediaDownloadManager,
     preferencesRepository: UserPreferencesRepository,
+    accountRepository: AccountRepository,
 ) : ViewModel() {
+
+    val activeProfileLabel: StateFlow<String?> = accountRepository.sessionState
+        .map { session -> if (session.signedIn) session.effectiveDisplayName else null }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val allowNsfwFlow = preferencesRepository.preferences
         .map { it.allowNsfwContent }

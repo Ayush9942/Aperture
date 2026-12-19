@@ -80,9 +80,25 @@ fun AccountSection(
     onSignOutClick: () -> Unit,
     onSyncNow: () -> Unit,
     onSelectProfile: (String) -> Unit,
-    onCreateProfile: (name: String, avatarData: String, accentColorHex: String, kidsProfile: Boolean) -> Unit,
-    onUpdateProfile: (profile: WatchProfile, name: String, avatarData: String, accentColorHex: String, kidsProfile: Boolean) -> Unit,
-    onDeleteProfile: (String) -> Unit,
+    onCreateProfile: (
+        name: String,
+        avatarData: String,
+        accentColorHex: String,
+        kidsProfile: Boolean,
+        onResult: (Result<WatchProfile>) -> Unit,
+    ) -> Unit,
+    onUpdateProfile: (
+        profile: WatchProfile,
+        name: String,
+        avatarData: String,
+        accentColorHex: String,
+        kidsProfile: Boolean,
+        onResult: (Result<Unit>) -> Unit,
+    ) -> Unit,
+    onDeleteProfile: (
+        profileId: String,
+        onResult: (Result<Unit>) -> Unit,
+    ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var editingProfile by remember { mutableStateOf<WatchProfile?>(null) }
@@ -126,11 +142,13 @@ fun AccountSection(
             initialProfile = null,
             canDelete = false,
             onDismiss = { showCreateDialog = false },
-            onSave = { name, avatarData, accentHex, kidsProfile ->
-                onCreateProfile(name, avatarData, accentHex, kidsProfile)
-                showCreateDialog = false
+            onSave = { name, avatarData, accentHex, kidsProfile, onDone ->
+                onCreateProfile(name, avatarData, accentHex, kidsProfile) { result ->
+                    onDone(result.exceptionOrNull()?.localizedMessage)
+                    if (result.isSuccess) showCreateDialog = false
+                }
             },
-            onDelete = {},
+            onDelete = { _ -> },
         )
     }
 
@@ -139,13 +157,17 @@ fun AccountSection(
             initialProfile = profile,
             canDelete = session.profiles.size > 1,
             onDismiss = { editingProfile = null },
-            onSave = { name, avatarData, accentHex, kidsProfile ->
-                onUpdateProfile(profile, name, avatarData, accentHex, kidsProfile)
-                editingProfile = null
+            onSave = { name, avatarData, accentHex, kidsProfile, onDone ->
+                onUpdateProfile(profile, name, avatarData, accentHex, kidsProfile) { result ->
+                    onDone(result.exceptionOrNull()?.localizedMessage)
+                    if (result.isSuccess) editingProfile = null
+                }
             },
-            onDelete = {
-                onDeleteProfile(profile.id)
-                editingProfile = null
+            onDelete = { onDone ->
+                onDeleteProfile(profile.id) { result ->
+                    onDone(result.exceptionOrNull()?.localizedMessage)
+                    if (result.isSuccess) editingProfile = null
+                }
             },
         )
     }
@@ -191,7 +213,7 @@ private fun SignedOutAccountCard(
                     color = ApertureColors.TextPrimary,
                 )
                 Text(
-                    text = "Optional sign-in to sync watchlist, progress, and multiple profiles across devices.",
+                    text = "Optional sign-in to keep separate watchlists, favorites, history, and profiles synced across devices.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextTertiary,
                 )
@@ -426,11 +448,18 @@ private fun SignedInAccountCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Watching Profiles",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ApertureColors.TextSecondary,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Watching Profiles",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ApertureColors.TextSecondary,
+                    )
+                    Text(
+                        text = "Each profile has its own watchlist, favorites, history & searches",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                }
                 Text(
                     text = "${session.profiles.size}/${AccountRepository.MAX_PROFILES}",
                     style = MaterialTheme.typography.labelSmall,
@@ -542,23 +571,32 @@ private fun ProfileEditorDialog(
     initialProfile: WatchProfile?,
     canDelete: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, avatarData: String, accentColorHex: String, kidsProfile: Boolean) -> Unit,
-    onDelete: () -> Unit,
+    onSave: (
+        name: String,
+        avatarData: String,
+        accentColorHex: String,
+        kidsProfile: Boolean,
+        onDone: (errorMessage: String?) -> Unit,
+    ) -> Unit,
+    onDelete: (onDone: (errorMessage: String?) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var name by remember { mutableStateOf(initialProfile?.name.orEmpty()) }
-    var avatarData by remember { mutableStateOf(initialProfile?.avatarData.orEmpty()) }
-    var accentHex by remember {
+    val key = initialProfile?.id ?: "__new__"
+    var name by remember(key) { mutableStateOf(initialProfile?.name.orEmpty()) }
+    var avatarData by remember(key) { mutableStateOf(initialProfile?.avatarData.orEmpty()) }
+    var accentHex by remember(key) {
         mutableStateOf(
             initialProfile?.accentColorHex?.takeIf { it.isNotBlank() }
                 ?: ProfileAccentColors.palette.first()
         )
     }
-    var kidsProfile by remember { mutableStateOf(initialProfile?.kidsProfile ?: false) }
-    var encodingPhoto by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var kidsProfile by remember(key) { mutableStateOf(initialProfile?.kidsProfile ?: false) }
+    var encodingPhoto by remember(key) { mutableStateOf(false) }
+    var saving by remember(key) { mutableStateOf(false) }
+    var photoHint by remember(key) { mutableStateOf<String?>(null) }
+    var errorText by remember(key) { mutableStateOf<String?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -566,12 +604,16 @@ private fun ProfileEditorDialog(
         if (uri != null) {
             encodingPhoto = true
             errorText = null
+            photoHint = "Preparing photo..."
             scope.launch {
                 val res = AvatarImageHelper.encodePickerUriToDataUri(context, uri)
                 encodingPhoto = false
                 res.onSuccess { encoded ->
                     avatarData = encoded
+                    val kb = AvatarImageHelper.estimatedKilobytes(encoded)
+                    photoHint = "Photo ready (${kb} KB) — tap Save"
                 }.onFailure { err ->
+                    photoHint = null
                     errorText = err.localizedMessage ?: "Couldn't use this image."
                 }
             }
@@ -579,7 +621,7 @@ private fun ProfileEditorDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         containerColor = ApertureColors.CharcoalElevated,
         title = {
             Text(
@@ -602,13 +644,21 @@ private fun ProfileEditorDialog(
                         showBorder = true,
                         contentDescriptionText = "Selected profile picture preview",
                     )
-                    if (encodingPhoto) {
+                    if (encodingPhoto || saving) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(26.dp),
                             color = ApertureColors.AccentWhite,
                             strokeWidth = 2.5.dp,
                         )
                     }
+                }
+
+                if (!photoHint.isNullOrBlank()) {
+                    Text(
+                        text = photoHint.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextSecondary,
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -618,7 +668,7 @@ private fun ProfileEditorDialog(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        enabled = !encodingPhoto,
+                        enabled = !encodingPhoto && !saving,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("pick_profile_photo_button"),
@@ -634,7 +684,11 @@ private fun ProfileEditorDialog(
                     }
                     if (avatarData.isNotBlank()) {
                         TextButton(
-                            onClick = { avatarData = "" },
+                            enabled = !saving,
+                            onClick = {
+                                avatarData = ""
+                                photoHint = "Photo removed — tap Save"
+                            },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         ) {
                             Text("Remove", color = ApertureColors.TextSecondary)
@@ -646,6 +700,7 @@ private fun ProfileEditorDialog(
                     value = name,
                     onValueChange = { if (it.length <= 30) name = it },
                     label = { Text("Profile Name") },
+                    enabled = !saving,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -671,13 +726,14 @@ private fun ProfileEditorDialog(
                                 .background(color)
                                 .then(
                                     if (selected) {
-                                        Modifier.border(2.5.dp, ApertureColors.PureBlack, CircleShape)
+                                        Modifier
+                                            .border(2.5.dp, ApertureColors.PureBlack, CircleShape)
                                             .border(1.dp, ApertureColors.AccentWhite, CircleShape)
                                     } else {
                                         Modifier.border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
                                     }
                                 )
-                                .clickable { accentHex = hex },
+                                .clickable(enabled = !saving) { accentHex = hex },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (selected) {
@@ -696,7 +752,7 @@ private fun ProfileEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
-                        .clickable { kidsProfile = !kidsProfile },
+                        .clickable(enabled = !saving) { kidsProfile = !kidsProfile },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -714,6 +770,7 @@ private fun ProfileEditorDialog(
                     }
                     Switch(
                         checked = kidsProfile,
+                        enabled = !saving,
                         onCheckedChange = { kidsProfile = it },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = ApertureColors.PureBlack,
@@ -727,24 +784,43 @@ private fun ProfileEditorDialog(
                         text = errorText.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = ApertureColors.ErrorRed,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = name.trim().isNotEmpty() && !encodingPhoto,
-                onClick = { onSave(name.trim(), avatarData, accentHex, kidsProfile) },
+                enabled = name.trim().isNotEmpty() && !encodingPhoto && !saving,
+                onClick = {
+                    saving = true
+                    errorText = null
+                    onSave(name.trim(), avatarData, accentHex, kidsProfile) { err ->
+                        saving = false
+                        if (!err.isNullOrBlank()) errorText = err
+                    }
+                },
                 modifier = Modifier.testTag("save_profile_button"),
             ) {
-                Text("Save", color = ApertureColors.AccentWhite)
+                Text(
+                    text = if (saving) "Saving..." else "Save",
+                    color = ApertureColors.AccentWhite,
+                )
             }
         },
         dismissButton = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (canDelete) {
                     IconButton(
-                        onClick = onDelete,
+                        enabled = !saving,
+                        onClick = {
+                            saving = true
+                            errorText = null
+                            onDelete { err ->
+                                saving = false
+                                if (!err.isNullOrBlank()) errorText = err
+                            }
+                        },
                         modifier = Modifier.testTag("delete_profile_button"),
                     ) {
                         Icon(
@@ -754,7 +830,7 @@ private fun ProfileEditorDialog(
                         )
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(enabled = !saving, onClick = onDismiss) {
                     Text("Cancel", color = ApertureColors.TextSecondary)
                 }
             }

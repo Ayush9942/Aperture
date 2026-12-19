@@ -218,8 +218,9 @@ class SettingsViewModel @Inject constructor(
         avatarData: String,
         accentColorHex: String,
         kidsProfile: Boolean,
+        onResult: (Result<WatchProfile>) -> Unit = {},
     ) = viewModelScope.launch {
-        accountRepository.createProfile(name, avatarData, accentColorHex, kidsProfile)
+        onResult(accountRepository.createProfile(name, avatarData, accentColorHex, kidsProfile))
     }
 
     fun updateProfile(
@@ -228,12 +229,16 @@ class SettingsViewModel @Inject constructor(
         avatarData: String,
         accentColorHex: String,
         kidsProfile: Boolean,
+        onResult: (Result<Unit>) -> Unit = {},
     ) = viewModelScope.launch {
-        accountRepository.updateProfile(profile, name, avatarData, accentColorHex, kidsProfile)
+        onResult(accountRepository.updateProfile(profile, name, avatarData, accentColorHex, kidsProfile))
     }
 
-    fun deleteProfile(profileId: String) = viewModelScope.launch {
-        accountRepository.deleteProfile(profileId)
+    fun deleteProfile(
+        profileId: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(accountRepository.deleteProfile(profileId))
     }
 
     private fun dirSize(dir: File?): Long {

@@ -87,6 +87,25 @@ test("Owner can create/update account, multiple profiles, library, and progress"
       })
   );
 
+  // Create profile with realistic 45 KB base64 jpeg avatar data URI
+  const largeJpegAvatar = "data:image/jpeg;base64," + "A".repeat(45000);
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("profiles")
+      .doc("profile_photo")
+      .set({
+        userId: ALICE_UID,
+        name: "Photo",
+        avatarData: largeJpegAvatar,
+        accentColorHex: "#60A5FA",
+        kidsProfile: false,
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
   // List own profiles succeeds even on subcollection
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("profiles").get()

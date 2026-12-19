@@ -89,6 +89,7 @@ fun LibraryScreen(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val downloadNotice by viewModel.downloadNotice.collectAsStateWithLifecycle()
+    val activeProfileLabel by viewModel.activeProfileLabel.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(downloadNotice) {
@@ -116,12 +117,32 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Saved",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = ApertureColors.TextPrimary,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Saved",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.TextPrimary,
+                )
+                if (!activeProfileLabel.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ApertureColors.CharcoalElevated,
+                    ) {
+                        Text(
+                            text = activeProfileLabel.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.AccentWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
             if (selectedTab == 3 && history.isNotEmpty()) {
                 TextButton(
                     onClick = viewModel::clearHistory,

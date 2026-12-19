@@ -62,6 +62,105 @@ object AppModule {
         }
     }
 
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `library_items_new` (
+                    `subjectId` TEXT NOT NULL,
+                    `detailPath` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `posterUrl` TEXT NOT NULL,
+                    `backdropUrl` TEXT NOT NULL,
+                    `releaseYear` TEXT NOT NULL,
+                    `rating` TEXT NOT NULL,
+                    `categoryValue` INTEGER NOT NULL,
+                    `genresCsv` TEXT NOT NULL,
+                    `inWatchlist` INTEGER NOT NULL,
+                    `isFavorite` INTEGER NOT NULL,
+                    `addedAtMs` INTEGER NOT NULL,
+                    `profileId` TEXT NOT NULL,
+                    PRIMARY KEY(`profileId`, `subjectId`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO `library_items_new` (
+                    `subjectId`, `detailPath`, `title`, `posterUrl`, `backdropUrl`,
+                    `releaseYear`, `rating`, `categoryValue`, `genresCsv`,
+                    `inWatchlist`, `isFavorite`, `addedAtMs`, `profileId`
+                )
+                SELECT
+                    `subjectId`, `detailPath`, `title`, `posterUrl`, `backdropUrl`,
+                    `releaseYear`, `rating`, `categoryValue`, `genresCsv`,
+                    `inWatchlist`, `isFavorite`, `addedAtMs`, 'local'
+                FROM `library_items`
+                """.trimIndent(),
+            )
+            db.execSQL("DROP TABLE `library_items`")
+            db.execSQL("ALTER TABLE `library_items_new` RENAME TO `library_items`")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `watch_progress_new` (
+                    `key` TEXT NOT NULL,
+                    `subjectId` TEXT NOT NULL,
+                    `detailPath` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `posterUrl` TEXT NOT NULL,
+                    `backdropUrl` TEXT NOT NULL,
+                    `categoryValue` INTEGER NOT NULL,
+                    `season` INTEGER NOT NULL,
+                    `episode` INTEGER NOT NULL,
+                    `positionMs` INTEGER NOT NULL,
+                    `durationMs` INTEGER NOT NULL,
+                    `lastWatchedAtMs` INTEGER NOT NULL,
+                    `completed` INTEGER NOT NULL,
+                    `profileId` TEXT NOT NULL,
+                    PRIMARY KEY(`profileId`, `key`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO `watch_progress_new` (
+                    `key`, `subjectId`, `detailPath`, `title`, `posterUrl`, `backdropUrl`,
+                    `categoryValue`, `season`, `episode`, `positionMs`, `durationMs`,
+                    `lastWatchedAtMs`, `completed`, `profileId`
+                )
+                SELECT
+                    `key`, `subjectId`, `detailPath`, `title`, `posterUrl`, `backdropUrl`,
+                    `categoryValue`, `season`, `episode`, `positionMs`, `durationMs`,
+                    `lastWatchedAtMs`, `completed`, 'local'
+                FROM `watch_progress`
+                """.trimIndent(),
+            )
+            db.execSQL("DROP TABLE `watch_progress`")
+            db.execSQL("ALTER TABLE `watch_progress_new` RENAME TO `watch_progress`")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `recent_searches_new` (
+                    `query` TEXT NOT NULL,
+                    `timestampMs` INTEGER NOT NULL,
+                    `profileId` TEXT NOT NULL,
+                    PRIMARY KEY(`profileId`, `query`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO `recent_searches_new` (`query`, `timestampMs`, `profileId`)
+                SELECT `query`, `timestampMs`, 'local'
+                FROM `recent_searches`
+                """.trimIndent(),
+            )
+            db.execSQL("DROP TABLE `recent_searches`")
+            db.execSQL("ALTER TABLE `recent_searches_new` RENAME TO `recent_searches`")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideJson(): Json = Json {
@@ -99,7 +198,7 @@ object AppModule {
             ApertureDatabase::class.java,
             "aperture.db",
         )
-            .addMigrations(MIGRATION_2_3)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
             .fallbackToDestructiveMigration(true)
             .build()
 

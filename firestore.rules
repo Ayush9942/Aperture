@@ -32,7 +32,7 @@ service cloud.firestore {
         val.size() <= 120000 &&
         (val == '' ||
          val.matches('^https://.*') ||
-         val.matches('^data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+$'));
+         val.matches('^data:image/(jpeg|png|webp);base64,.*'));
     }
 
     function isValidOptionalString(data, key, maxLen) {
