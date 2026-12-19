@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.navigation.ApertureNavHost
 import com.aperture.app.ui.navigation.AppLifecycleCoordinator
@@ -48,11 +50,13 @@ class MainActivity : ComponentActivity() {
     lateinit var accountRepository: AccountRepository
 
     private var wasStopped = false
+    private val openPopupTrigger = mutableLongStateOf(1L)
 
     override fun onStart() {
         super.onStart()
         if (wasStopped) {
             wasStopped = false
+            openPopupTrigger.longValue = System.currentTimeMillis()
             appLifecycleCoordinator.notifyAppReopened()
         }
     }
@@ -99,10 +103,16 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     CompositionLocalProvider(LocalAllowNsfw provides prefs.allowNsfwContent) {
-                        ApertureNavHost(
-                            playbackSessionHolder = playbackSessionHolder,
-                            accountSession = accountSession,
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            ApertureNavHost(
+                                playbackSessionHolder = playbackSessionHolder,
+                                accountSession = accountSession,
+                            )
+                            AppOpenRefreshHintPopup(
+                                triggerId = openPopupTrigger.longValue,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
                     }
                 }
             }
